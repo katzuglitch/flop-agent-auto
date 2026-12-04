@@ -182,11 +182,14 @@ crontab -e
 
 `watch.sh` checks the stop file (`touch logs/STOP` pauses it),
 refuses to run twice at once, claims from the faucet, and settles
-only when the balance allows — then writes one line per run to
-`logs/watch.log`. The agent never fires a shot: it only reads that
-log and tells you about PAID, SETTLED, a fee-guard abort, or a 429,
-and stays silent on idle runs. Full steps, including how to test
-the watcher before you trust it: [docs/setup.md](docs/setup.md).
+only in normal mode (balance >= 1.6) — then writes one line per run
+to `logs/watch.log`. Starter mode (balance 0.9–1.6) is **manual by
+design**: the watcher skips it, and you run `settle.py` by hand once
+for the first settle — one failed auto starter shot can strand a
+brand-new wallet below 0.9 forever. The agent never fires a shot: it
+only reads that log and tells you about PAID, SETTLED, a fee-guard
+abort, or a 429, and stays silent on idle runs. Full steps, including
+how to test the watcher before you trust it: [docs/setup.md](docs/setup.md).
 
 Full steps: [docs/setup.md](docs/setup.md). New to FLOP: [docs/beginners-guide.md](docs/beginners-guide.md).
 
