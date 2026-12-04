@@ -115,28 +115,28 @@ flowchart LR
 
 ```
 flop-agent-auto/
-  README.md
-  LICENSE
-  .gitignore
-  .env.example
-  requirements.txt
-  scripts/
-    config.py
-    faucet.py
-    settle.py
-    chain.py
-    scan.py
-    feeguard.py
-    channel.py
-    verify.py
-    watch.sh
-    cron.example
-  docs/
-    setup.md
-    how-it-works.md
-    beginners-guide.md
-    tokenomics.md
-    safety.md
+├── README.md
+├── LICENSE
+├── .gitignore
+├── .env.example
+├── requirements.txt
+├── scripts/
+│   ├── config.py
+│   ├── faucet.py
+│   ├── settle.py
+│   ├── chain.py
+│   ├── scan.py
+│   ├── feeguard.py
+│   ├── channel.py
+│   ├── verify.py
+│   ├── watch.sh
+│   └── cron.example
+└── docs/
+    ├── setup.md
+    ├── how-it-works.md
+    ├── beginners-guide.md
+    ├── tokenomics.md
+    └── safety.md
 ```
 
 What each file does: [docs/how-it-works.md](docs/how-it-works.md).
