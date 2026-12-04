@@ -27,7 +27,8 @@ cron (every 15 min)
        -> check /limits once (one curl, silent if down)
        -> faucet.py once (its own 4x @ 30s busy retry, never a 429 retry)
        -> settle.py --check-only (read-only balance check)
-       -> balance >= 0.9? settle.py once (fee guard, live scan, on-chain verify)
+       -> balance >= 1.6 (normal mode)? settle.py once (fee guard, live scan, on-chain verify)
+       -> balance 0.9–1.6 (starter mode)? SKIP — manual only, run settle.py by hand
        -> one line in logs/watch.log: FAUCET ... | SETTLE ...
 ```
 
@@ -74,6 +75,9 @@ Scripts only ever read it.
   unlock its 10 FLOP refill. Starter mode (0.9 <= balance < 1.6)
   keeps only 0.3 back, escrow = balance − 0.3 (1.0 -> 0.7, 0.9 -> 0.6),
   and only shoots when the fee is <= 0.2. Below 0.9, no shot at all.
+  **Starter mode is manual:** the watcher never fires it — you run
+  `settle.py` by hand once (see setup.md step 8). One failed auto
+  starter shot can strand a brand-new wallet below 0.9 forever.
 - **Live scan, no whitelist:** miners come from a fresh scan every
   run — >= 7 settles in the escrow zone, >= 5 different wallets,
   last settle <= 10 min, queue <= 20, success >= 0.7, model on the

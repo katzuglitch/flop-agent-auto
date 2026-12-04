@@ -222,6 +222,12 @@ free balance should have grown by the grant.
 
 ## 8. Settle once, by hand
 
+This step is **manual by design, and it stays manual**: the watcher
+never fires a starter settle. A brand-new wallet holds only 1 FLOP,
+and one failed auto starter shot can strand it below 0.9 forever
+(fee spent, no settled spend, no refill). So the first settle is
+yours to run, once, when the dry-run looks right.
+
 Only when the faucet gave you FLOP. First check the plan for your
 real balance (read-only — this one does the live miner scan and a
 fee estimate, but still signs and sends nothing):
@@ -293,8 +299,11 @@ What happens now, every 15 minutes, with no one watching:
    not an error).
 3. It checks `/limits` once, then runs `faucet.py` once.
 4. It runs `settle.py --check-only` (read-only balance check). Only
-   if the wallet can shoot (free >= 0.9) does it run `settle.py`
-   once. `settle.py` itself refuses a locked escrow, enforces the
+   if the wallet can shoot in **normal mode** (free >= 1.6) does it
+   run `settle.py` once. Starter mode (free 0.9–1.6) is **manual
+   only** — the watcher logs `SETTLE SKIP starter mode — manual
+   only` and does nothing; you run `settle.py` by hand for that.
+   `settle.py` itself refuses a locked escrow, enforces the
    fee guard, scans miners live, and verifies on-chain.
 5. It writes **one line** to `logs/watch.log`, for example:
 

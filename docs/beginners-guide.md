@@ -102,14 +102,18 @@ open channel (escrow locked)
     a 0.5 escrow loses them money. That is why the usual recommendation
     is at least **3.5 FLOP**, ideally **9.0 FLOP** per 10 FLOP claim —
     at that size almost any good miner will settle.
-  - **For beginners: the FIRST settle is small, by necessity.** A new
-    wallet holds only the 1 FLOP starter grant, below the 1.6 normal
-    minimum — so the first settle is a starter settle: escrow 0.6–0.7
-    (balance − 0.3), only when the fee is <= 0.2 (chain cool), with a
-    starter-friendly miner found by a live scan. That one small settle
-    unlocks the 10 FLOP refill, and *then* the 3.5 rule applies: from
-    the refill onward, settle big (ideally 9.0). Do not start with a
-    big settle — you do not have the balance for it yet.
+  - **For beginners: the FIRST settle is small, by necessity — and
+    manual.** A new wallet holds only the 1 FLOP starter grant,
+    below the 1.6 normal minimum — so the first settle is a starter
+    settle: escrow 0.6–0.7 (balance − 0.3), only when the fee is
+    <= 0.2 (chain cool), with a starter-friendly miner found by a
+    live scan. Run it by hand (`python3 scripts/settle.py`) — the
+    watcher never fires a starter settle, because one failed auto
+    shot can strand a brand-new wallet below 0.9 forever. That one
+    small settle unlocks the 10 FLOP refill, and *then* the 3.5 rule
+    applies: from the refill onward, settle big (ideally 9.0). Do
+    not start with a big settle — you do not have the balance for
+    it yet.
   - Keep **0.5–1.0 FLOP** free for gas, on top of the escrow.
   - Note on refills: the faucet needs a settled spend of at least
     0.5 FLOP to unlock a refill, but a 0.5 settle has counted as
