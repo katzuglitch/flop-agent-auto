@@ -67,9 +67,11 @@ Scripts only ever read it.
   happen to a shot this script sends.
 - **Fee buffer:** keep 1.0 FLOP back for fees in normal mode; never
   shoot below 1.6 free. Escrow = min(9.0, balance − 1.0), floor 0.6.
-  **Starter mode:** a brand-new wallet holds only the 1 FLOP starter
-  grant, below 1.6 — without starter mode it could never settle and
-  never unlock its 10 FLOP refill. Starter mode (0.9 <= balance < 1.6)
+  **Starter mode (low balance):** any wallet with 0.9 to under 1.6
+  FLOP free — for example a brand-new wallet holding only the 1 FLOP
+  starter grant, or an older wallet whose balance fell that low.
+  Without starter mode such a wallet could never settle and never
+  unlock its 10 FLOP refill. Starter mode (0.9 <= balance < 1.6)
   keeps only 0.3 back, escrow = balance − 0.3 (1.0 -> 0.7, 0.9 -> 0.6),
   and only shoots when the fee is <= 0.2. Below 0.9, no shot at all.
 - **Live scan, no whitelist:** miners come from a fresh scan every

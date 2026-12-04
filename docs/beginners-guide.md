@@ -126,8 +126,8 @@ open channel (escrow locked)
   protocol/network cut. Your voucher is still the full escrow amount.
 - Do not spend to a miner you control — that spend is not credited.
 - **Starter-friendly miners exist.** Some miners do settle small
-  escrows (around 0.6–1.0 FLOP), so a brand-new wallet can do its
-  first small settle and unlock the 10 FLOP refill. Find them with a
+  escrows (around 0.6–1.0 FLOP), so a wallet holding only ~1 FLOP
+  can do its first small settle and unlock the 10 FLOP refill. Find them with a
   live scan — look for miners with many recent small settles, a short
   queue, and a high success rate. Do not rely on one fixed name: the
   list of starter-friendly miners changes daily, so always scan live.
