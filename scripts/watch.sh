@@ -27,10 +27,16 @@
 #      queue itself (4x @ 30s, same nonce) and never retries a 429.
 #   4. Settle: settle.py --check-only reads the balance (read-only,
 #      no scan, no fee estimate, nothing signed). Only if the wallet
-#      can shoot (free >= 0.9) does it run settle.py once. settle.py
-#      itself refuses a locked escrow, enforces the fee guard, scans
-#      miners live, and verifies the settle on-chain — this script
-#      does not duplicate any of that, it just reads the verdict.
+#      can shoot in NORMAL mode (free >= 1.6) does it run settle.py
+#      once. Starter mode (0.9 <= free < 1.6) is MANUAL by design
+#      and the watcher never fires it: one failed auto starter shot
+#      can strand a brand-new wallet below 0.9 forever (fee spent,
+#      no settled spend, no refill). The user runs settle.py by hand
+#      once for the first settle; after that the loop runs in normal
+#      mode. settle.py itself refuses a locked escrow, enforces the
+#      fee guard, scans miners live, and verifies the settle
+#      on-chain — this script does not duplicate any of that, it
+#      just reads the verdict.
 #
 # Exit code is always 0 for a handled outcome (PAID, NOT PAID, 503,
 # 429, SKIP, TOTAL_FAIL, FEE GUARD, STOP, SETUP). Cron must not send
@@ -140,6 +146,12 @@ if [ "$DRY_RUN" -eq 1 ]; then
     "$PY" "$REPO_DIR/scripts/faucet.py" --env "$ENV_FILE" --dry-run 2>&1 | first_line | while IFS= read -r l; do log "DRY-RUN faucet: $l"; done
     CHECK_OUT="$("$PY" "$REPO_DIR/scripts/settle.py" --env "$ENV_FILE" --check-only 2>&1)"
     log "DRY-RUN settle: $(printf '%s' "$CHECK_OUT" | first_line)"
+    DRY_MODE="$(printf '%s' "$CHECK_OUT" | grep -o 'mode=[a-zA-Z]*' | head -n 1 | cut -d= -f2)"
+    if [ "$DRY_MODE" = "starter" ]; then
+        log "DRY-RUN settle: starter mode — would SKIP (manual only, run settle.py by hand)"
+    elif [ "$DRY_MODE" = "normal" ]; then
+        log "DRY-RUN settle: normal mode — would run settle.py once"
+    fi
     log "DRY-RUN done."
     exit 0
 fi
@@ -200,6 +212,17 @@ if [ "$CHECK_RC" -ne 0 ] || [ "$MODE" = "STOP" ] || [ -z "$MODE" ]; then
     else
         SUMMARY="$SUMMARY | SETTLE SKIP check failed: $(printf '%s' "$CHECK_OUT" | first_line)"
     fi
+    log "$SUMMARY"
+    exit 0
+fi
+
+# Starter mode is MANUAL by design: the watcher never fires it. One
+# failed auto starter shot can strand a brand-new wallet below 0.9
+# forever (fee spent, no settled spend, no refill unlocked). Run
+# settle.py by hand once for the first settle — after that the loop
+# runs in normal mode on its own.
+if [ "$MODE" = "starter" ]; then
+    SUMMARY="$SUMMARY | SETTLE SKIP starter mode free=${FREE} — manual only, run settle.py by hand"
     log "$SUMMARY"
     exit 0
 fi
