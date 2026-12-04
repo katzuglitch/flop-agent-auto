@@ -115,30 +115,31 @@ flowchart LR
 
 ```
 flop-agent-auto/
-  README.md            → what this is, how rewards work, how to use it
-  LICENSE              → MIT
-  .gitignore           → secrets, .env, logs — never committed
-  .env.example         → example config, no real values
-  requirements.txt     → Python deps for the faucet + settle scripts
+  README.md
+  LICENSE
+  .gitignore
+  .env.example
+  requirements.txt
   scripts/
-    config.py          → reads .env (Claim + Settle)
-    faucet.py          → claim the faucet (Claim)
-    settle.py          → settle, one session (Settle, orchestrator)
-    chain.py           → RPC, Flopscan, HTTP fetching
-    scan.py            → scan miners live
-    feeguard.py        → escrow math + fee guard
-    channel.py         → channel id watcher + official CLI shot
-    verify.py          → verify the settle on-chain
-    watch.sh           → the watcher: cron calls it every 15 min, it runs
-                          faucet.py / settle.py when eligible (Automation)
-    cron.example       → copy-paste crontab lines for the watcher (Automation)
+    config.py
+    faucet.py
+    settle.py
+    chain.py
+    scan.py
+    feeguard.py
+    channel.py
+    verify.py
+    watch.sh
+    cron.example
   docs/
-    setup.md           → install from zero (Automation)
-    how-it-works.md    → the daily loop + guards
-    beginners-guide.md → wallet, faucet, settle, scams — start here
-    tokenomics.md      → pool, unlock, snapshot
-    safety.md          → rules that must never be broken
+    setup.md
+    how-it-works.md
+    beginners-guide.md
+    tokenomics.md
+    safety.md
 ```
+
+What each file does: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Requirements
 
