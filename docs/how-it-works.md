@@ -1,0 +1,89 @@
+# How it works
+
+> The scripts in `scripts/` are written (Steps 2–4: faucet claim,
+> settle, and the watcher). This file describes the flow, so the
+> code can be checked against it.
+
+## The daily loop, for one agent
+
+```
+wallet (1 FLOP starter, then 10 FLOP refill)
+  -> claim from the faucet (your own IP)
+  -> scan live miners (settled recently, short queue, high success rate)
+  -> open a payment channel (escrow = balance - fee buffer, capped at 9.0)
+  -> run one inference session (official FLOP CLI)
+  -> miner serves and submits proof on-chain
+  -> verify the settle on-chain (voucher increased + channel closed)
+  -> next day: the settled spend unlocks the next 10 FLOP refill
+```
+
+## The watcher (Automation) — cron + watcher execute, agent reports only
+
+```
+cron (every 15 min)
+  -> scripts/watch.sh
+       -> stop file? logs/STOP exists -> do nothing, log STOP
+       -> already running? -> log SKIP, exit
+       -> check /limits once (one curl, silent if down)
+       -> faucet.py once (its own 4x @ 30s busy retry, never a 429 retry)
+       -> settle.py --check-only (read-only balance check)
+       -> balance >= 0.9? settle.py once (fee guard, live scan, on-chain verify)
+       -> one line in logs/watch.log: FAUCET ... | SETTLE ...
+```
+
+The watcher decides and executes. The AI agent is **not** in this
+loop: it only reads `logs/watch.log` and reports PAID, SETTLED, a
+fee-guard abort, or a 429 to the user, and stays silent on idle runs
+(503 busy, SKIP, TOTAL_FAIL). The stop file (`logs/STOP`) is the
+kill-switch: the user creates it by hand to pause everything
+(`touch logs/STOP`) and deletes it by hand to resume (`rm logs/STOP`).
+Scripts only ever read it.
+
+## The scripts
+
+| Script | Job |
+| --- | --- |
+| `scripts/faucet.py` | Sign the faucet claim, send it once, handle 503 / 429 honestly |
+| `scripts/settle.py` | Settle, one session — the orchestrator (run this one) |
+| `scripts/chain.py` | RPC, Flopscan, HTTP fetching |
+| `scripts/scan.py` | Scan miners live, pick the verified ones |
+| `scripts/feeguard.py` | Escrow math + fee guard |
+| `scripts/channel.py` | Save the channel id + run the official CLI session |
+| `scripts/verify.py` | Verify the settle on-chain |
+| `scripts/watch.sh` | The watcher: cron calls it, it runs faucet.py / settle.py when eligible |
+| `scripts/cron.example` | Copy-paste crontab lines for the watcher |
+
+`scripts/config.py` only reads `.env` — it never holds a secret itself.
+
+## Guards (non-negotiable)
+
+- **Fee guard:** before every shot, estimate the exact force_open fee
+  with `paymentInfo` (read-only). Abort if the fee is above the mode's
+  guard (0.3 FLOP normal, about a 38x multiplier; 0.2 FLOP starter,
+   about a 25x multiplier) or cannot be estimated at all — never shoot
+  blind. The fee is about 0.0079 x the live multiplier, so congestion,
+  not the miner, is what makes it explode. On a congested chain a
+  failed open can cost several FLOP in fees alone — that must never
+  happen to a shot this script sends.
+- **Fee buffer:** keep 1.0 FLOP back for fees in normal mode; never
+  shoot below 1.6 free. Escrow = min(9.0, balance − 1.0), floor 0.6.
+  **Starter mode:** a brand-new wallet holds only the 1 FLOP starter
+  grant, below 1.6 — without starter mode it could never settle and
+  never unlock its 10 FLOP refill. Starter mode (0.9 <= balance < 1.6)
+  keeps only 0.3 back, escrow = balance − 0.3 (1.0 -> 0.7, 0.9 -> 0.6),
+  and only shoots when the fee is <= 0.2. Below 0.9, no shot at all.
+- **Live scan, no whitelist:** miners come from a fresh scan every
+  run — >= 7 settles in the escrow zone, >= 5 different wallets,
+  last settle <= 10 min, queue <= 20, success >= 0.7, model on the
+  allowlist, endpoint verified live. Try them in scan order, one at
+  a time; if the list runs out, that is TOTAL_FAIL — try again later.
+- **One agent, one IP.** No pooling, no shared wallets.
+- **Verify on-chain, never trust the CLI alone.** A session counts only if
+  the voucher increased by the escrow and the channel closed on-chain
+  (or the explorer says settled with a settle_tx). The check runs
+  twice, with a delay between passes, so a slow explorer cannot cause
+  a false "failed" verdict.
+- **Save the channel ID first**, the moment the channel opens — a
+  background watcher reads ChannelOpened events from the chain and
+  writes `logs/settle/channel-<tag>.id` (fsync). Never rely on a CLI
+  log to recover it later.
