@@ -1,0 +1,45 @@
+# flop-agent-auto .gitignore — block secrets FIRST, always.
+# If a file below is ever needed in the repo, it must be a sanitized
+# example with placeholder values, never the real thing.
+
+# Local credentials, wallets, keystores (NEVER commit)
+secrets/
+*.pem
+*.key
+keystore.json
+keystore.pass
+mnemonic.txt
+account.json
+*.faucet-claim.json
+.validator-join.json
+.join-status.json
+.env
+.env.*
+!*.env.example
+
+# Logs and local run state (may contain wallet addresses / tx hashes)
+*.log
+logs/
+state/
+*.jsonl
+
+# Local notes and backups
+notes/
+internal/
+*backup*/
+*.bak
+*.orig
+
+# Python / Node caches and deps
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+node_modules/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
