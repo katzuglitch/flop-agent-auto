@@ -36,11 +36,14 @@ def shoot_plan(free: float, settings: Settings) -> dict | None:
     Two modes, one rule each — this is the single place that decides:
     - normal:  free >= 1.6, buffer 1.0, fee guard 0.3 (~38x).
     - starter: 0.9 <= free < 1.6, buffer 0.3, fee guard 0.2 (~25x).
-      A brand-new wallet holds only the 1 FLOP starter grant. Without
-      starter mode it could never settle, never unlock its 10 FLOP
-      refill, and would be stuck at 1 FLOP forever. Starter mode only
-      shoots when the chain is cool (fee <= 0.2) — when the network is
-      congested it waits, like everyone else.
+      Starter mode is a LOW-BALANCE mode, not a new-wallet mode: it
+      applies to ANY wallet holding 0.9 to under 1.6 FLOP — for
+      example a brand-new wallet with only the 1 FLOP starter grant,
+      or an older wallet whose balance has fallen that low. Without
+      starter mode such a wallet could never settle, never unlock
+      its 10 FLOP refill, and would be stuck at 1 FLOP forever.
+      Starter mode only shoots when the chain is cool (fee <= 0.2) —
+      when the network is congested it waits, like everyone else.
     Below 0.9 there is not enough for the 0.6 escrow floor plus even
     the thin starter buffer, so there is no shot at all.
     """

@@ -49,10 +49,12 @@ class Settings:
     fee_guard_max: float = 0.3
     escrow_cap: float = 9.0
     escrow_floor: float = 0.6
-    # Starter mode: a brand-new wallet holds only 1 FLOP,
-    # below the 1.6 normal minimum — without this it could never
-    # settle, never unlock its 10 FLOP refill, and would be stuck
-    # forever. Starter mode uses a thin 0.3 buffer and a strict 0.2
+    # Starter mode is a LOW-BALANCE mode (0.9 <= free < 1.6): it
+    # applies to any wallet in that range — a brand-new wallet with
+    # only the 1 FLOP starter grant, or an older wallet whose balance
+    # fell that low. Without it such a wallet could never settle,
+    # never unlock its 10 FLOP refill, and would be stuck forever.
+    # Starter mode uses a thin 0.3 buffer and a strict 0.2
     # fee guard (about a 25x multiplier): it only shoots when the
     # chain is cool. 1.0 -> escrow 0.7, 0.9 -> 0.6, below 0.9 -> stop.
     starter_fee_buffer: float = 0.3

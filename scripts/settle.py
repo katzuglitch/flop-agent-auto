@@ -12,9 +12,11 @@ What this does, in order
     3. Works out the escrow and the mode. Normal: balance - 1.0 buffer,
        capped at 9.0, floor 0.6 (10.6 -> 9.0, 7.48 -> 6.48, 2.0 -> 1.0).
        Starter: balance - 0.3 buffer, floor 0.6 (1.0 -> 0.7, 0.9 -> 0.6).
-       Starter mode exists because a brand-new wallet holds only the
-       1 FLOP starter grant — without it, it could never settle and
-       never unlock its 10 FLOP refill.
+       Starter mode is a low-balance mode (0.9 to under 1.6 FLOP): it
+       applies to any wallet in that range — a brand-new wallet with
+       only the 1 FLOP starter grant, or an older wallet whose
+       balance fell that low — without it, such a wallet could never
+       settle and never unlock its 10 FLOP refill.
     4. Scans miners LIVE (settled feed + miner directory + a live
        endpoint check). No whitelist, no hard-coded miner names — a
        miner only counts if it passes every check right now.
