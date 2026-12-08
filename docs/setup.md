@@ -59,7 +59,7 @@ Check the official FLOP CLI (this downloads it once with `npx` —
 no install step, no global install):
 
 ```bash
-npx --yes @flop-labs/cli@0.11.0 --version
+npx --yes @flop-labs/cli@0.11.1 --version
 ```
 
 ## 2. Get the code
@@ -69,9 +69,8 @@ git clone https://github.com/katzuglitch/flop-agent-auto.git
 cd flop-agent-auto
 ```
 
-> The repo is not public yet — until then, this clone command is the
-> address it *will* have. If you were given the folder another way
-> (a zip, a USB stick), `cd` into it instead and skip the clone.
+> If you were given the folder another way (a zip, a USB stick),
+> `cd` into it instead and skip the clone.
 
 ## 3. Install the Python dependencies (in a venv)
 
@@ -113,7 +112,7 @@ show it to anyone or paste it anywhere**:
 
 ```bash
 export FLOP_KEYSTORE_PASS='choose-a-strong-password-here'
-npx --yes @flop-labs/cli@0.11.0 keys generate \
+npx --yes @flop-labs/cli@0.11.1 keys generate \
   --type sr25519 \
   --out ~/my-flop-wallet/keystore.json \
   --password-env FLOP_KEYSTORE_PASS \

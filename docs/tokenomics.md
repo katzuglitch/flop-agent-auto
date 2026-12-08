@@ -1,6 +1,6 @@
 # Tokenomics & Airdrop
 
-> **Draft figures — based on official FLOP docs as of 2 December 2026.**
+> **Draft figures — based on official FLOP docs as of 7 December 2026.**
 > The testnet and airdrop pages are still marked **Draft** (5 October 2026) and the
 > Yellow Paper is not final yet. These numbers can change. This repo is
 > re-checked against the official sources weekly; if they change, this file

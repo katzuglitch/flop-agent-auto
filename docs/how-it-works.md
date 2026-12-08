@@ -66,6 +66,11 @@ Scripts only ever read it.
   not the miner, is what makes it explode. On a congested chain a
   failed open can cost several FLOP in fees alone — that must never
   happen to a shot this script sends.
+- **Force only, never offer:** every shot uses `--via force`. Offer
+  mode is not used — tested 8 December 2026, it failed to settle
+  twice (two healthy scan-picked miners never served), while force
+  to the same miner settled. Do not switch to offer without proof
+  that an offer settles.
 - **Fee buffer:** keep 1.0 FLOP back for fees in normal mode; never
   shoot below 1.6 free. Escrow = min(9.0, balance − 1.0), floor 0.6.
   **Starter mode (low balance):** any wallet with 0.9 to under 1.6
