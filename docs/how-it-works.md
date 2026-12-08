@@ -97,4 +97,6 @@ Scripts only ever read it.
 - **Save the channel ID first**, the moment the channel opens — a
   background watcher reads ChannelOpened events from the chain and
   writes `logs/settle/channel-<tag>.id` (fsync). Never rely on a CLI
-  log to recover it later.
+  log to recover it later. Every run also saves its full output
+  (including the watcher's) to `logs/settle/settle-<tag>.log`, so a
+  failed run can be diagnosed from the log instead of a blank screen.
