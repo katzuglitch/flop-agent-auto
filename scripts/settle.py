@@ -22,11 +22,11 @@ What this does, in order
        miner only counts if it passes every check right now.
     5. FEE GUARD — before each shot, estimates the exact force_open fee
        with paymentInfo (read-only, no transaction sent). If the fee is
-       above the mode's guard (0.3 FLOP normal, about a 38x multiplier;
-       0.2 FLOP starter, about a 25x multiplier) or cannot be estimated
+       above the mode's guard (0.3 FLOP normal, about a 33x multiplier;
+       0.2 FLOP starter, about a 22x multiplier) or cannot be estimated
        at all, the shot is ABORTED before anything is sent. This guard
        exists because on a congested chain a failed open can cost
-       several FLOP in fees — the fee is about 0.0079 x the live
+       several FLOP in fees — the fee is about 0.0090 x the live
        multiplier, so when the network is congested the fee explodes
        and no shot is worth it. When the guard aborts, wait and retry
        later; the fee is chain-wide, not the miner's fault.
@@ -188,8 +188,8 @@ def print_plan_template(settings: Settings) -> None:
           f"(0.9 <= balance < 1.6)")
     print(f"  min free       : {settings.min_free_to_shoot} FLOP (normal), "
           f"{settings.starter_min_free} FLOP (starter)")
-    print(f"  fee guard max  : {settings.fee_guard_max} FLOP (~38x, normal), "
-          f"{settings.starter_fee_guard_max} FLOP (~25x, starter)")
+    print(f"  fee guard max  : {settings.fee_guard_max} FLOP (~33x, normal), "
+          f"{settings.starter_fee_guard_max} FLOP (~22x, starter)")
     print(f"  escrow cap     : {settings.escrow_cap} FLOP, floor {settings.escrow_floor}")
     print("  escrow: normal = min(cap, balance - 1.0); "
           "starter = balance - 0.3:")
@@ -470,7 +470,7 @@ def main() -> int:
               f"max {plan['guard']} ({plan['mode']} mode)")
         if not fee_ok(fee, settings, plan["guard"]):
             print("FEE GUARD: fee is over the guard — aborting this miner. "
-                  "The fee is chain-wide (about 0.0079 x multiplier), not "
+                  "The fee is chain-wide (about 0.0090 x multiplier), not "
                   "the miner's fault. Trying the next miner.")
             continue
 

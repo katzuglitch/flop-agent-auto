@@ -34,8 +34,8 @@ def shoot_plan(free: float, settings: Settings) -> dict | None:
     """Which mode a free balance shoots in, or None if it cannot shoot.
 
     Two modes, one rule each — this is the single place that decides:
-    - normal:  free >= 1.6, buffer 1.0, fee guard 0.3 (~38x).
-    - starter: 0.9 <= free < 1.6, buffer 0.3, fee guard 0.2 (~25x).
+    - normal:  free >= 1.6, buffer 1.0, fee guard 0.3 (~33x).
+    - starter: 0.9 <= free < 1.6, buffer 0.3, fee guard 0.2 (~22x).
       Starter mode is a LOW-BALANCE mode, not a new-wallet mode: it
       applies to ANY wallet holding 0.9 to under 1.6 FLOP — for
       example a brand-new wallet with only the 1 FLOP starter grant,
