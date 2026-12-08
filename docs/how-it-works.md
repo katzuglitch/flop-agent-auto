@@ -95,8 +95,11 @@ Scripts only ever read it.
   twice, with a delay between passes, so a slow explorer cannot cause
   a false "failed" verdict.
 - **Save the channel ID first**, the moment the channel opens — a
-  background watcher reads ChannelOpened events from the chain and
-  writes `logs/settle/channel-<tag>.id` (fsync). Never rely on a CLI
-  log to recover it later. Every run also saves its full output
+  background watcher reads `ChannelOpened` and `ForceOpenRequested`
+  events from the chain and writes `logs/settle/channel-<tag>.id`
+  (fsync). `--via force` emits `ForceOpenRequested` when the channel
+  is requested, and `ChannelOpened` only once the miner ACKs — so the
+  id is saved even if the miner never ACKs. Never rely on a CLI log
+  to recover it later. Every run also saves its full output
   (including the watcher's) to `logs/settle/settle-<tag>.log`, so a
   failed run can be diagnosed from the log instead of a blank screen.
