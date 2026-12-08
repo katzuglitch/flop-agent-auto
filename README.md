@@ -2,10 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Network: FLOP testnet](https://img.shields.io/badge/Network-FLOP_testnet-blue.svg)](https://flop.network)
-![Status: Draft](https://img.shields.io/badge/Status-Draft-orange.svg)
 
-> **Draft — work in progress. Not published yet.**
->
 > Automated FLOP testnet Agent for **one agent (one wallet)**: claim testnet FLOP from the faucet, then spend it on settled AI inference so it becomes on-chain vouchers.
 
 This is a community project. It is **not** official FLOP software, and it is not affiliated with FLOP Labs. There is no launched or tradable mainnet FLOP token yet. Everything here runs on the **FLOP testnet only**, with free testnet FLOP.
@@ -55,7 +52,7 @@ A voucher is proof of your work. Later, at mainnet, vouchers are converted into 
 
 ## Tokenomics & airdrop
 
-> Draft figures — based on official FLOP docs as of 2 December 2026. The
+> Draft figures — based on official FLOP docs as of 7 December 2026. The
 > testnet and airdrop pages are still marked **Draft** and the Yellow Paper
 > is not final, so these numbers can change. Full detail:
 > [docs/tokenomics.md](docs/tokenomics.md).
