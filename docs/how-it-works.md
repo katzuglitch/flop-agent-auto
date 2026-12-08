@@ -60,9 +60,9 @@ Scripts only ever read it.
 
 - **Fee guard:** before every shot, estimate the exact force_open fee
   with `paymentInfo` (read-only). Abort if the fee is above the mode's
-  guard (0.3 FLOP normal, about a 38x multiplier; 0.2 FLOP starter,
-   about a 25x multiplier) or cannot be estimated at all — never shoot
-  blind. The fee is about 0.0079 x the live multiplier, so congestion,
+  guard (0.3 FLOP normal, about a 33x multiplier; 0.2 FLOP starter,
+   about a 22x multiplier) or cannot be estimated at all — never shoot
+  blind. The fee is about 0.0090 x the live multiplier, so congestion,
   not the miner, is what makes it explode. On a congested chain a
   failed open can cost several FLOP in fees alone — that must never
   happen to a shot this script sends.
