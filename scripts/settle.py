@@ -31,7 +31,7 @@ What this does, in order
        and no shot is worth it. When the guard aborts, wait and retry
        later; the fee is chain-wide, not the miner's fault.
     6. Opens a payment channel with the official FLOP CLI
-       (npx @flop-labs/cli@0.11.0, `session run`) and runs ONE
+       (npx @flop-labs/cli@0.11.1, `session run`) and runs ONE
        inference session ("Say hello in exactly one word.").
     7. SAVES THE CHANNEL ID to a file the moment the channel opens —
        a background watcher reads ChannelOpened events straight from
@@ -72,7 +72,7 @@ Usage
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt   # substrate-interface
     # Node.js 20+, curl, and the official CLI are also needed:
-    #   npx --yes @flop-labs/cli@0.11.0 --version
+    #   npx --yes @flop-labs/cli@0.11.1 --version
     # (curl reads the miner feeds — the plain Python fetcher truncates
     # large feed responses on some networks.)
     .venv/bin/python scripts/settle.py --wallet-dir "$WALLET_DIR"

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import Settings  # noqa: E402
 
-CLI_PACKAGE = "@flop-labs/cli@0.11.0"
+CLI_PACKAGE = "@flop-labs/cli@0.11.1"
 CLI_TIMEOUT_SECS = 1500
 PROMPT = "Say hello in exactly one word."
 MAX_TOKENS = 16
