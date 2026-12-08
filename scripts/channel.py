@@ -65,6 +65,8 @@ class ChannelWatcher(threading.Thread):
     every 5 seconds and scans the last 25 blocks for a
     ComputeChannel / ChannelOpened event from our agent. The first
     match is written to the id file and the watcher stops.
+    Connects to the RPC with retries, so one failed handshake does
+    not lose the id; every failure is printed, so the run log shows it.
     """
 
     def __init__(self, settings: Settings, agent: str, start_block: int,
@@ -83,11 +85,28 @@ class ChannelWatcher(threading.Thread):
     def run(self) -> None:
         try:
             from substrateinterface import SubstrateInterface
-
-            sub = SubstrateInterface(url=self.settings.rpc_wss, ss58_format=42)
         except Exception as exc:
-            print(f"  watcher: RPC connect failed: {exc}", file=sys.stderr)
+            print(f"  watcher: substrate import failed: {exc}", file=sys.stderr)
             return
+        # Connect with retries: a single failed handshake must not lose
+        # the channel id. The watcher has 120 seconds to connect; every
+        # failure is printed, so the run log shows what happened.
+        sub = None
+        connect_deadline = time.time() + 120
+        while sub is None and time.time() < connect_deadline:
+            if self.stop_event.is_set():
+                print("  watcher: stopped before RPC connect", file=sys.stderr)
+                return
+            try:
+                sub = SubstrateInterface(url=self.settings.rpc_wss, ss58_format=42)
+            except Exception as exc:
+                print(f"  watcher: RPC connect failed, retrying: {exc}", file=sys.stderr)
+                time.sleep(5)
+        if sub is None:
+            print("  watcher: RPC connect failed after retries — no channel id will be saved",
+                  file=sys.stderr)
+            return
+        print(f"  watcher: watching from block {self.start_block}", file=sys.stderr)
         seen: set[int] = set()
         deadline = time.time() + self.timeout_secs
         while time.time() < deadline and not self.stop_event.is_set():
@@ -108,26 +127,35 @@ class ChannelWatcher(threading.Thread):
                     seen.discard(block)
                     continue
                 for event in events:
-                    value = event.value or {}
-                    if value.get("module_id") != "ComputeChannel":
+                    try:
+                        value = event.value or {}
+                        if value.get("module_id") != "ComputeChannel":
+                            continue
+                        if value.get("event_id") != "ChannelOpened":
+                            continue
+                        attrs = value.get("attributes", {}) or {}
+                        if attrs.get("agent") != self.agent:
+                            continue
+                        record = {
+                            "block": block,
+                            "channel_id": attrs.get("channel_id"),
+                            "miner": attrs.get("miner"),
+                            "escrow": attrs.get("escrow"),
+                        }
+                        self.channel_id = attrs.get("channel_id")
+                        self.id_file = save_channel_record(self.out_dir, self.tag, record)
+                    except Exception as exc:
+                        # One bad event must not kill the watcher: log it
+                        # and keep watching the remaining blocks.
+                        print(f"  watcher: event handling failed at block {block}: {exc}",
+                              file=sys.stderr)
                         continue
-                    if value.get("event_id") != "ChannelOpened":
-                        continue
-                    attrs = value.get("attributes", {}) or {}
-                    if attrs.get("agent") != self.agent:
-                        continue
-                    record = {
-                        "block": block,
-                        "channel_id": attrs.get("channel_id"),
-                        "miner": attrs.get("miner"),
-                        "escrow": attrs.get("escrow"),
-                    }
-                    self.channel_id = attrs.get("channel_id")
-                    self.id_file = save_channel_record(self.out_dir, self.tag, record)
                     print(f"  watcher: channel opened at block {block}, "
                           f"id saved to {self.id_file}")
                     return
             time.sleep(5)
+        if self.channel_id is None:
+            print("  watcher: stopped, no ChannelOpened seen", file=sys.stderr)
 
     def stop(self) -> None:
         self.stop_event.set()

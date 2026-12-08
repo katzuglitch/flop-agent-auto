@@ -37,7 +37,10 @@ What this does, in order
        a background watcher reads ChannelOpened events straight from
        the chain and writes logs/settle/channel-<tag>.id (fsync) within
        seconds. The CLI log is never the source of truth for the id:
-       its output can stay buffered if the process is killed.
+       its output can stay buffered if the process is killed. The
+       run's own output (including the watcher's) is saved to
+       logs/settle/settle-<tag>.log, so a failed run can be diagnosed
+       afterwards instead of leaving a blank screen.
     8. Verifies the settle ON-CHAIN: the voucher balance must have
        grown by the escrow (1 FLOP settled = 1 voucher) AND the
        channel must be Closed (or the explorer must say settled, with
@@ -132,6 +135,46 @@ from verify import (
     escrow_still_locked,
     verify_settle,
 )
+
+# --- run log (tee) --------------------------------------------------------
+
+
+class _Tee:
+    """Write to the console and to a log file at the same time.
+
+    Everything settle.py prints (stdout and stderr) goes to both, so a
+    run can be diagnosed afterwards from its log file. The log file is
+    flushed on every write, so even a killed run leaves a trace.
+    """
+
+    def __init__(self, console, log_file):
+        self.console = console
+        self.log_file = log_file
+
+    def write(self, data: str) -> int:
+        try:
+            self.console.write(data)
+        except Exception:
+            pass
+        if self.log_file is not None:
+            try:
+                self.log_file.write(data)
+                self.log_file.flush()
+            except Exception:
+                pass
+        return len(data)
+
+    def flush(self) -> None:
+        try:
+            self.console.flush()
+        except Exception:
+            pass
+        if self.log_file is not None:
+            try:
+                self.log_file.flush()
+            except Exception:
+                pass
+
 
 # --- wallet -----------------------------------------------------------------
 
@@ -368,6 +411,40 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    out_dir = Path(args.out_dir)
+    tag = time.strftime("%Y%m%d-%H%M%S")
+    # Save this run's full output (stdout + stderr) to
+    # logs/settle/settle-<tag>.log, as well as the console. The CLI
+    # session has its own run-<tag>.log; this one covers settle.py
+    # itself, including the channel watcher — without it, a failed run
+    # leaves no trace of why the watcher did or did not save the
+    # channel id. --check-only is skipped: the watcher runs it every
+    # 15 minutes, and a log file per check would litter logs/settle/
+    # (its one CHECK line already lands in logs/watch.log).
+    log_file = None
+    if not args.check_only:
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            log_file = open(out_dir / f"settle-{tag}.log", "w", encoding="utf-8")
+        except OSError:
+            log_file = None
+    old_out, old_err = sys.stdout, sys.stderr
+    if log_file is not None:
+        sys.stdout = _Tee(old_out, log_file)
+        sys.stderr = _Tee(old_err, log_file)
+        print(f"run log: {out_dir / f'settle-{tag}.log'}")
+    try:
+        return _run(args, out_dir, tag)
+    finally:
+        sys.stdout, sys.stderr = old_out, old_err
+        if log_file is not None:
+            try:
+                log_file.close()
+            except Exception:
+                pass
+
+
+def _run(args: argparse.Namespace, out_dir: Path, tag: str) -> int:
     try:
         settings = load_settings(args.env)
     except ValueError as exc:
@@ -386,8 +463,6 @@ def main() -> int:
     keypair = load_agent_keypair(settings.wallet_dir)
     check_keystore_files(settings.wallet_dir)
     address = keypair.ss58_address
-    out_dir = Path(args.out_dir)
-    tag = time.strftime("%Y%m%d-%H%M%S")
 
     sub = connect_rpc(settings) if not args.no_preflight else None
     if sub is None:
