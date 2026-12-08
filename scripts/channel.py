@@ -1,10 +1,11 @@
 """Channel id watcher and the official CLI shot for flop-agent-auto.
 
 The channel id is saved the moment the channel opens — a background
-watcher reads ChannelOpened events straight from the chain and writes
-logs/settle/channel-<tag>.id (fsync). The CLI log is never the source
-of truth for the id. One inference session runs with the official
-FLOP CLI; the CLI verdict is a hint only, never proof.
+watcher reads ChannelOpened and ForceOpenRequested events straight
+from the chain and writes logs/settle/channel-<tag>.id (fsync). The
+CLI log is never the source of truth for the id. One inference
+session runs with the official FLOP CLI; the CLI verdict is a hint
+only, never proof.
 """
 
 from __future__ import annotations
@@ -57,14 +58,16 @@ def save_channel_record(out_dir: Path, tag: str, record: dict) -> Path:
 
 
 class ChannelWatcher(threading.Thread):
-    """Watch the chain for our ChannelOpened event and save the id.
+    """Watch the chain for our channel-open event and save the id.
 
     Runs in the background while the CLI runs, reading events
     straight from the chain — independent of the CLI's stdout, which
     can stay buffered if the process is killed. Polls the head block
     every 5 seconds and scans the last 25 blocks for a
-    ComputeChannel / ChannelOpened event from our agent. The first
-    match is written to the id file and the watcher stops.
+    ComputeChannel event from our agent. --via force emits
+    ForceOpenRequested when the channel is requested; ChannelOpened
+    only fires once the miner ACKs — so both are accepted, and the
+    first match is written to the id file and the watcher stops.
     Connects to the RPC with retries, so one failed handshake does
     not lose the id; every failure is printed, so the run log shows it.
     """
@@ -131,17 +134,27 @@ class ChannelWatcher(threading.Thread):
                         value = event.value or {}
                         if value.get("module_id") != "ComputeChannel":
                             continue
-                        if value.get("event_id") != "ChannelOpened":
+                        # --via force emits ForceOpenRequested when the
+                        # channel is requested; ChannelOpened only fires
+                        # once the miner ACKs. Accept both, so the id is
+                        # saved the moment the force-open lands, even if
+                        # the miner never ACKs.
+                        if value.get("event_id") not in ("ChannelOpened", "ForceOpenRequested"):
                             continue
                         attrs = value.get("attributes", {}) or {}
                         if attrs.get("agent") != self.agent:
                             continue
                         record = {
+                            "event": value.get("event_id"),
                             "block": block,
                             "channel_id": attrs.get("channel_id"),
                             "miner": attrs.get("miner"),
                             "escrow": attrs.get("escrow"),
                         }
+                        if attrs.get("ack_deadline") is not None:
+                            record["ack_deadline"] = attrs.get("ack_deadline")
+                        if attrs.get("measured_root") is not None:
+                            record["measured_root"] = attrs.get("measured_root")
                         self.channel_id = attrs.get("channel_id")
                         self.id_file = save_channel_record(self.out_dir, self.tag, record)
                     except Exception as exc:
@@ -150,12 +163,13 @@ class ChannelWatcher(threading.Thread):
                         print(f"  watcher: event handling failed at block {block}: {exc}",
                               file=sys.stderr)
                         continue
-                    print(f"  watcher: channel opened at block {block}, "
+                    print(f"  watcher: {value.get('event_id')} at block {block}, "
                           f"id saved to {self.id_file}")
                     return
             time.sleep(5)
         if self.channel_id is None:
-            print("  watcher: stopped, no ChannelOpened seen", file=sys.stderr)
+            print("  watcher: stopped, no ChannelOpened/ForceOpenRequested seen",
+                  file=sys.stderr)
 
     def stop(self) -> None:
         self.stop_event.set()

@@ -34,11 +34,14 @@ What this does, in order
        (npx @flop-labs/cli@0.11.1, `session run`) and runs ONE
        inference session ("Say hello in exactly one word.").
     7. SAVES THE CHANNEL ID to a file the moment the channel opens —
-       a background watcher reads ChannelOpened events straight from
-       the chain and writes logs/settle/channel-<tag>.id (fsync) within
-       seconds. The CLI log is never the source of truth for the id:
-       its output can stay buffered if the process is killed. The
-       run's own output (including the watcher's) is saved to
+       a background watcher reads ChannelOpened and ForceOpenRequested
+       events straight from the chain and writes
+       logs/settle/channel-<tag>.id (fsync) within seconds. --via force
+       emits ForceOpenRequested when the channel is requested, and
+       ChannelOpened only once the miner ACKs — so the id is saved even
+       if the miner never ACKs. The CLI log is never the source of truth
+       for the id: its output can stay buffered if the process is killed.
+       The run's own output (including the watcher's) is saved to
        logs/settle/settle-<tag>.log, so a failed run can be diagnosed
        afterwards instead of leaving a blank screen.
     8. Verifies the settle ON-CHAIN: the voucher balance must have
