@@ -1,8 +1,10 @@
+[![FLOP](assets/flop-banner.jpg)](https://flop.network)
+
 # flop-agent-auto
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Network: FLOP testnet](https://img.shields.io/badge/Network-FLOP_testnet-blue.svg)](https://flop.network)
-![Version: v1.0](https://img.shields.io/badge/Version-v1.0-green.svg)
+![Version: v1.1](https://img.shields.io/badge/Version-v1.1-green.svg)
 
 > Automated FLOP testnet Agent for **one agent (one wallet)**: claim testnet FLOP from the faucet, then spend it on settled AI inference so it becomes on-chain vouchers.
 
