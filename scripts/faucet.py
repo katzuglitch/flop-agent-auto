@@ -30,6 +30,16 @@ Async claims (the current faucet lane)
     it BEFORE submitting anything new. Use --sync only to force the
     old synchronous behaviour.
 
+Watch mode (--watch, what cron runs)
+    Instead of claiming blindly, watch mode polls /limits every
+    5 seconds for up to 12 minutes and claims the moment
+    pendingGrants DROPS (a grant slot just opened) or the queue is
+    already low (<= 16). If no slot opens, it claims once at the
+    end of the window anyway. One claim per window; the claim
+    itself still retries busy answers internally. Watch mode only
+    polls while the wallet is eligible — never during the local
+    cooldown, and a pending receipt is resumed instead of polling.
+
 What the answers mean
     PAID (tx hash)  -> success, the FLOP is on-chain in your wallet.
     PENDING         -> the grant is queued; the receipt is saved and
@@ -312,25 +322,39 @@ def state_path(wallet_dir: str) -> Path:
     return Path(wallet_dir) / "faucet_state.json"
 
 
-def load_last_paid(path: Path) -> float | None:
+def load_state(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        value = float(data["last_paid_at"])
-        return value if value > 0 else None
-    except Exception:  # noqa: BLE001 - no readable state = no cooldown
-        return None
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001 - no readable state = fresh state
+        return {}
 
 
-def save_last_paid(path: Path, epoch: float) -> None:
+def save_state(path: Path, updates: dict) -> None:
+    """Merge updates into faucet_state.json, mode 600."""
+    data = load_state(path)
+    data.update(updates)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        os.write(fd, json.dumps({"last_paid_at": epoch}).encode())
+        os.write(fd, json.dumps(data).encode())
     finally:
         os.close(fd)
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
+
+
+def load_last_paid(path: Path) -> float | None:
+    try:
+        value = float(load_state(path)["last_paid_at"])
+        return value if value > 0 else None
+    except Exception:  # noqa: BLE001 - no readable state = no cooldown
+        return None
+
+
+def save_last_paid(path: Path, epoch: float) -> None:
+    save_state(path, {"last_paid_at": epoch})
 
 
 def cooldown_until(last_paid: float, buffer_minutes: int) -> float:
@@ -546,6 +570,78 @@ def run_claim(keypair, settings: Settings, opener, nonce: str) -> dict:
     return answer
 
 
+# --- watch mode: poll /limits, claim when a slot opens ----------------------
+#
+# One claim per window. Fire when pendingGrants drops below the
+# previous poll (a slot just opened) or the queue is already low
+# (<= LOW_QUEUE). If neither happens, fire once at the end of the
+# window anyway (fallback) — a quiet queue should not mean no
+# claim at all. The previous pendingGrants value is kept in
+# faucet_state.json so a drop between cron runs is still caught
+# on the first poll. /limits is not cached by the faucet; polling
+# only happens while the wallet is eligible (never in cooldown).
+
+LOW_QUEUE = 16
+
+
+def fetch_pending_grants(settings: Settings, opener) -> int | None:
+    """pendingGrants from /limits, or None if unreadable/invalid."""
+    request = urllib.request.Request(
+        settings.limits_url, headers={"User-Agent": settings.user_agent}
+    )
+    try:
+        with opener.open(request, timeout=15) as response:
+            data = json.loads(response.read().decode())
+    except Exception:  # noqa: BLE001 - down is an honest answer
+        return None
+    faucet = data.get("faucet") or {}
+    if data.get("network") != "testnet":
+        return None
+    if (data.get("claimService") or {}).get("genesisHash") != settings.genesis:
+        return None
+    if faucet.get("status") != "open":
+        return None
+    pending = faucet.get("pendingGrants")
+    return pending if isinstance(pending, int) and pending >= 0 else None
+
+
+def watch_for_slot(settings: Settings, opener) -> str:
+    """Poll /limits until a slot opens or the window ends.
+
+    Returns the reason the claim fires now: "slot-open ...",
+    "low-queue ...", or "fallback ...". Always returns — the
+    caller claims exactly once afterwards.
+    """
+    window = settings.watch_window_seconds
+    poll = settings.limits_poll_seconds
+    path = state_path(settings.wallet_dir)
+    prev = load_state(path).get("last_pending")
+    if not isinstance(prev, int):
+        prev = None
+    print(f"watch: polling /limits every {poll}s for up to {window}s "
+          f"(prev pendingGrants={prev if prev is not None else '?'})")
+    deadline = time.time() + window
+    last_printed = None
+    while True:
+        pending = fetch_pending_grants(settings, opener)
+        if pending is not None:
+            if pending != last_printed:
+                print(f"watch: pendingGrants={pending} prev={prev if prev is not None else '?'}")
+                last_printed = pending
+            if prev is not None and pending < prev:
+                save_state(path, {"last_pending": pending})
+                return f"slot-open pending {prev}->{pending}"
+            if pending <= LOW_QUEUE:
+                save_state(path, {"last_pending": pending})
+                return f"low-queue pending {pending}"
+            prev = pending
+            save_state(path, {"last_pending": pending})
+        remaining = deadline - time.time()
+        if remaining <= 0:
+            return "fallback end-of-window"
+        time.sleep(min(poll, remaining))
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Claim testnet FLOP from the faucet — one agent, one wallet.",
@@ -566,6 +662,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--sync", action="store_true",
         help="force the old synchronous claim (no async receipt lane)",
+    )
+    parser.add_argument(
+        "--watch", action="store_true",
+        help="poll /limits and claim when a slot opens "
+        "(what cron runs; window/poll from .env)",
     )
     parser.add_argument(
         "--ignore-cooldown", action="store_true",
@@ -611,6 +712,10 @@ def main() -> int:
         print(f"  wallet dir : {settings.wallet_dir}")
         print(f"  faucet     : {settings.claim_url}")
         print(f"  lane       : {'sync (old)' if args.sync else 'async (receipt + status poll)'}")
+        if args.watch:
+            print(f"  watch      : poll /limits every "
+                  f"{settings.limits_poll_seconds}s for up to "
+                  f"{settings.watch_window_seconds}s, claim on slot-open")
         print(f"  nonce      : {nonce}")
         print(f"  attempts   : {settings.attempts}, wait {settings.wait_seconds}s, "
               f"poll timeout {poll_timeout}s")
@@ -669,6 +774,9 @@ def main() -> int:
         use_async = False
 
     print(f"\nwallet {keypair.ss58_address}  nonce={nonce}")
+    if args.watch and load_receipt(receipt_path(settings.wallet_dir)) is None:
+        reason = watch_for_slot(settings, opener)
+        print(f"watch: claiming now ({reason})")
     answer: dict = {}
     if use_async:
         resumed = resume_receipt(keypair, settings, opener, poll_timeout)

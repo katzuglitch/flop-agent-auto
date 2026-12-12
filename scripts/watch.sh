@@ -23,10 +23,11 @@
 #   2. Already running? If another watch.sh is still going (a settle
 #      can take up to ~25 minutes), log SKIP and exit — cron fires
 #      every 15 minutes, so overlap is normal, not an error.
-#   3. Faucet: one quick check of /limits (one curl, silent if the
-#      faucet is down), then faucet.py once. faucet.py claims on the
-#      async receipt lane: it polls the grant status itself, saves
-#      the receipt if the grant is still queued (exit code 2 =
+#   3. Faucet: faucet.py --watch polls /limits every 5 seconds for
+#      up to 12 minutes and claims the moment pendingGrants drops
+#      (a slot opened), or once at the end of the window. It claims
+#      on the async receipt lane: it polls the grant status itself,
+#      saves the receipt if the grant is still queued (exit code 2 =
 #      PENDING, a handled outcome), and resumes that receipt on the
 #      next run before claiming again. After a PAID grant it stays
 #      silent for 24h + a 10 minute buffer (exit code 3 = COOLDOWN,
@@ -148,7 +149,7 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    log "DRY-RUN would check /limits, run faucet.py --dry-run, then settle.py --check-only. Signing/sending nothing."
+    log "DRY-RUN would run faucet.py --watch --dry-run, then settle.py --check-only. Signing/sending nothing."
     "$PY" "$REPO_DIR/scripts/faucet.py" --env "$ENV_FILE" --dry-run 2>&1 | first_line | while IFS= read -r l; do log "DRY-RUN faucet: $l"; done
     CHECK_OUT="$("$PY" "$REPO_DIR/scripts/settle.py" --env "$ENV_FILE" --check-only 2>&1)"
     log "DRY-RUN settle: $(printf '%s' "$CHECK_OUT" | first_line)"
@@ -170,47 +171,42 @@ fi
 OUT_FILE="$LOG_DIR/watch-$(date '+%Y%m%d-%H%M%S').out"
 SUMMARY=""
 
-# --- 2. faucet: one /limits check, then faucet.py once -----------------------
-LIMITS_OK=0
-if curl -s -m 15 "https://faucet.flop.network/limits" -o /dev/null 2>/dev/null; then
-    LIMITS_OK=1
-fi
-
-if [ "$LIMITS_OK" -eq 0 ]; then
-    log "FAUCET-DOWN /limits unreachable — skipping the faucet claim this run, still checking settle."
-    SUMMARY="FAUCET-DOWN"
-else
-    "$PY" "$REPO_DIR/scripts/faucet.py" --env "$ENV_FILE" > "$OUT_FILE.faucet" 2>&1
-    FAUCET_RC=$?
-    # ": PAID" (with the colon) is the success line "attempt 1: PAID".
-    # A plain "PAID" would also match "NOT PAID" — that mistake would
-    # log a failed claim as paid, so the colon matters.
-    if grep -q ": PAID" "$OUT_FILE.faucet"; then
-        TX="$(grep -o 'tx=[0-9a-zA-Z]*' "$OUT_FILE.faucet" | head -n 1)"
-        SUMMARY="FAUCET PAID ${TX:-tx=?}"
-    elif grep -qi "429\|ip_cooldown\|funded recently\|Too Many Requests" "$OUT_FILE.faucet"; then
-        SUMMARY="FAUCET 429 $(grep -m 1 -i '429\|ip_cooldown\|funded' "$OUT_FILE.faucet" | cut -c1-120)"
-    elif grep -qi "wallet folder\|WALLET_DIR\|ModuleNotFound\|No module" "$OUT_FILE.faucet"; then
-        SUMMARY="SETUP faucet cannot run: $(first_line < "$OUT_FILE.faucet")"
-        log "$SUMMARY"
-        exit 0
-    elif [ "$FAUCET_RC" -eq 2 ] || grep -q "PENDING" "$OUT_FILE.faucet"; then
-        # Async grant still queued: the receipt is saved in the wallet
-        # folder and the next run resumes it. Handled, not an error.
-        SUMMARY="FAUCET PENDING grant queued — next run resumes the receipt"
-    elif [ "$FAUCET_RC" -eq 3 ] || grep -q "COOLDOWN" "$OUT_FILE.faucet"; then
-        # Local 24h + buffer cooldown after a PAID grant: faucet.py
-        # sent nothing. Handled idle outcome, not an error.
-        SUMMARY="FAUCET COOLDOWN $(grep -m 1 'COOLDOWN' "$OUT_FILE.faucet" | cut -c1-100)"
-    elif grep -q "NOT PAID" "$OUT_FILE.faucet"; then
-        if grep -q "503" "$OUT_FILE.faucet"; then
-            SUMMARY="FAUCET NOT-PAID 503 busy — next run in 15 min"
-        else
-            SUMMARY="FAUCET NOT-PAID $(grep -m 1 'NOT PAID' "$OUT_FILE.faucet" | cut -c1-120)"
-        fi
+# --- 2. faucet: watch mode (poll /limits, claim on slot-open) ---------------
+# faucet.py --watch polls /limits every 5s for up to 12 minutes and
+# claims the moment pendingGrants drops (or once at the end of the
+# window). It only polls while the wallet is eligible: during the
+# local 24h cooldown it exits COOLDOWN immediately, and a pending
+# async receipt is resumed instead of polling.
+"$PY" "$REPO_DIR/scripts/faucet.py" --env "$ENV_FILE" --watch > "$OUT_FILE.faucet" 2>&1
+FAUCET_RC=$?
+# ": PAID" (with the colon) is the success line "attempt 1: PAID".
+# A plain "PAID" would also match "NOT PAID" — that mistake would
+# log a failed claim as paid, so the colon matters.
+if grep -q ": PAID" "$OUT_FILE.faucet"; then
+    TX="$(grep -o 'tx=[0-9a-zA-Z]*' "$OUT_FILE.faucet" | head -n 1)"
+    SUMMARY="FAUCET PAID ${TX:-tx=?}"
+elif grep -qi "429\|ip_cooldown\|funded recently\|Too Many Requests" "$OUT_FILE.faucet"; then
+    SUMMARY="FAUCET 429 $(grep -m 1 -i '429\|ip_cooldown\|funded' "$OUT_FILE.faucet" | cut -c1-120)"
+elif grep -qi "wallet folder\|WALLET_DIR\|ModuleNotFound\|No module" "$OUT_FILE.faucet"; then
+    SUMMARY="SETUP faucet cannot run: $(first_line < "$OUT_FILE.faucet")"
+    log "$SUMMARY"
+    exit 0
+elif [ "$FAUCET_RC" -eq 2 ] || grep -q "PENDING" "$OUT_FILE.faucet"; then
+    # Async grant still queued: the receipt is saved in the wallet
+    # folder and the next run resumes it. Handled, not an error.
+    SUMMARY="FAUCET PENDING grant queued — next run resumes the receipt"
+elif [ "$FAUCET_RC" -eq 3 ] || grep -q "COOLDOWN" "$OUT_FILE.faucet"; then
+    # Local 24h + buffer cooldown after a PAID grant: faucet.py
+    # sent nothing. Handled idle outcome, not an error.
+    SUMMARY="FAUCET COOLDOWN $(grep -m 1 'COOLDOWN' "$OUT_FILE.faucet" | cut -c1-100)"
+elif grep -q "NOT PAID" "$OUT_FILE.faucet"; then
+    if grep -q "503" "$OUT_FILE.faucet"; then
+        SUMMARY="FAUCET NOT-PAID 503 busy — next run in 15 min"
     else
-        SUMMARY="FAUCET UNKNOWN rc=$FAUCET_RC — see $OUT_FILE.faucet"
+        SUMMARY="FAUCET NOT-PAID $(grep -m 1 'NOT PAID' "$OUT_FILE.faucet" | cut -c1-120)"
     fi
+else
+    SUMMARY="FAUCET UNKNOWN rc=$FAUCET_RC — see $OUT_FILE.faucet"
 fi
 
 # --- 3. settle: check first (read-only), shoot only if eligible ------------

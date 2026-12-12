@@ -52,6 +52,13 @@ class Settings:
     # PAID time and stays silent for 24h + this buffer, instead of
     # claiming and being refused every cron run.
     cooldown_buffer_minutes: int = 10
+    # Watch mode (cron): poll /limits every limits_poll_seconds for
+    # up to watch_window_seconds, claim the moment pendingGrants
+    # drops (a slot opened) or the queue is low, else claim once at
+    # the end of the window. Only while the wallet is eligible —
+    # never during the local cooldown.
+    watch_window_seconds: int = 720
+    limits_poll_seconds: int = 5
     proxy: str = ""
     # Settle. Read from .env when present, else these defaults.
     rpc_wss: str = DEFAULT_RPC_WSS
@@ -133,6 +140,8 @@ def load_settings(env_path: str = ".env") -> Settings:
     wait_seconds = pick_int("FAUCET_WAIT_SECONDS", 30)
     poll_timeout_seconds = pick_int("FAUCET_POLL_TIMEOUT_SECONDS", 600)
     cooldown_buffer_minutes = pick_int("FAUCET_COOLDOWN_BUFFER_MINUTES", 10)
+    watch_window_seconds = pick_int("FAUCET_WATCH_WINDOW_SECONDS", 720)
+    limits_poll_seconds = pick_int("FAUCET_LIMITS_POLL_SECONDS", 5)
     if attempts < 1:
         raise ValueError(f"FAUCET_ATTEMPTS must be at least 1, got {attempts}")
     if wait_seconds < 0:
@@ -145,6 +154,14 @@ def load_settings(env_path: str = ".env") -> Settings:
         raise ValueError(
             "FAUCET_COOLDOWN_BUFFER_MINUTES must be 0 or more, "
             f"got {cooldown_buffer_minutes}"
+        )
+    if watch_window_seconds < 0:
+        raise ValueError(
+            f"FAUCET_WATCH_WINDOW_SECONDS must be 0 or more, got {watch_window_seconds}"
+        )
+    if limits_poll_seconds < 1:
+        raise ValueError(
+            f"FAUCET_LIMITS_POLL_SECONDS must be at least 1, got {limits_poll_seconds}"
         )
     escrow_fee_buffer = pick_float("ESCROW_FEE_BUFFER", 1.0)
     min_free_to_shoot = pick_float("MIN_FREE_TO_SHOOT", 1.6)
@@ -192,6 +209,8 @@ def load_settings(env_path: str = ".env") -> Settings:
         wait_seconds=wait_seconds,
         poll_timeout_seconds=poll_timeout_seconds,
         cooldown_buffer_minutes=cooldown_buffer_minutes,
+        watch_window_seconds=watch_window_seconds,
+        limits_poll_seconds=limits_poll_seconds,
         proxy=pick("FLOP_PROXY", ""),
         rpc_wss=pick("FLOP_RPC_WSS", DEFAULT_RPC_WSS),
         voucher_asset=pick("VOUCHER_ASSET", DEFAULT_VOUCHER_ASSET),
