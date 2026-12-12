@@ -11,7 +11,8 @@
 #   and the guards inside faucet.py / settle.py can.
 #   The agent's job is only to read logs/watch.log and tell the user
 #   what happened: PAID, SETTLED, a fee-guard abort, a 429. On an
-#   idle run (503 busy, PENDING, SKIP, TOTAL_FAIL) it stays silent.
+#   idle run (503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL) it
+#   stays silent.
 #
 # What one run does, in order:
 #   1. Stop file? If logs/STOP (or logs/settle/STOP) exists, do
@@ -27,7 +28,9 @@
 #      async receipt lane: it polls the grant status itself, saves
 #      the receipt if the grant is still queued (exit code 2 =
 #      PENDING, a handled outcome), and resumes that receipt on the
-#      next run before claiming again. It never retries a 429.
+#      next run before claiming again. After a PAID grant it stays
+#      silent for 24h + a 10 minute buffer (exit code 3 = COOLDOWN,
+#      no request sent). It never retries a 429.
 #   4. Settle: settle.py --check-only reads the balance (read-only,
 #      no scan, no fee estimate, nothing signed). Only if the wallet
 #      can shoot in NORMAL mode (free >= 1.6) does it run settle.py
@@ -195,6 +198,10 @@ else
         # Async grant still queued: the receipt is saved in the wallet
         # folder and the next run resumes it. Handled, not an error.
         SUMMARY="FAUCET PENDING grant queued — next run resumes the receipt"
+    elif [ "$FAUCET_RC" -eq 3 ] || grep -q "COOLDOWN" "$OUT_FILE.faucet"; then
+        # Local 24h + buffer cooldown after a PAID grant: faucet.py
+        # sent nothing. Handled idle outcome, not an error.
+        SUMMARY="FAUCET COOLDOWN $(grep -m 1 'COOLDOWN' "$OUT_FILE.faucet" | cut -c1-100)"
     elif grep -q "NOT PAID" "$OUT_FILE.faucet"; then
         if grep -q "503" "$OUT_FILE.faucet"; then
             SUMMARY="FAUCET NOT-PAID 503 busy — next run in 15 min"

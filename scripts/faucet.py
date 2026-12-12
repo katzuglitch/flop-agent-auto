@@ -35,6 +35,12 @@ What the answers mean
     PENDING         -> the grant is queued; the receipt is saved and
                        the next run resumes it. Exit code 2 — this
                        is NOT a failure.
+    COOLDOWN        -> this wallet already got a grant less than
+                       24 hours ago, so the script stays silent
+                       (no request at all) until 24h + a 10 minute
+                       buffer have passed. Exit code 3 — handled,
+                       not a failure. The PAID time is recorded in
+                       <wallet-dir>/faucet_state.json.
     503 "busy"      -> a queue is FULL. This is not your fault. The
                        script waits the faucet's Retry-After and
                        retries with the right nonce (same nonce can
@@ -287,6 +293,60 @@ def delete_receipt(path: Path) -> None:
         pass
 
 
+# --- local cooldown: silent for 24h + buffer after a PAID grant ------------
+#
+# The faucet allows one grant per wallet per 24 hours. Without a
+# local record, cron would claim and be refused every 15 minutes
+# for a whole day. So a PAID grant records its time in
+# <wallet-dir>/faucet_state.json, and later runs exit COOLDOWN
+# (code 3) without sending anything, until 24 hours plus a buffer
+# (default 10 minutes, FAUCET_COOLDOWN_BUFFER_MINUTES) have passed.
+# A pending async receipt always wins over the cooldown: a queued
+# grant is resumed and polled, never skipped.
+
+COOLDOWN_SECONDS = 24 * 3600
+
+
+def state_path(wallet_dir: str) -> Path:
+    """Where the last PAID time lives, next to the wallet."""
+    return Path(wallet_dir) / "faucet_state.json"
+
+
+def load_last_paid(path: Path) -> float | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        value = float(data["last_paid_at"])
+        return value if value > 0 else None
+    except Exception:  # noqa: BLE001 - no readable state = no cooldown
+        return None
+
+
+def save_last_paid(path: Path, epoch: float) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps({"last_paid_at": epoch}).encode())
+    finally:
+        os.close(fd)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def cooldown_until(last_paid: float, buffer_minutes: int) -> float:
+    """Earliest epoch the next claim may be submitted."""
+    return last_paid + COOLDOWN_SECONDS + buffer_minutes * 60
+
+
+def format_wait(seconds: float) -> str:
+    total = max(0, int(seconds))
+    hours, rem = divmod(total, 3600)
+    minutes = rem // 60
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
+
+
 def poll_status(settings: Settings, opener, receipt: str,
                 timeout: int, interval: int) -> dict:
     """Poll the status endpoint until the grant is final.
@@ -507,6 +567,10 @@ def parse_args() -> argparse.Namespace:
         "--sync", action="store_true",
         help="force the old synchronous claim (no async receipt lane)",
     )
+    parser.add_argument(
+        "--ignore-cooldown", action="store_true",
+        help="claim even inside the local 24h cooldown (manual testing)",
+    )
     parser.add_argument("--proxy", default="", help="HTTP proxy host:port, for per-IP 429 limits")
     parser.add_argument("--no-preflight", action="store_true", help="skip the /limits check")
     parser.add_argument(
@@ -550,6 +614,18 @@ def main() -> int:
         print(f"  nonce      : {nonce}")
         print(f"  attempts   : {settings.attempts}, wait {settings.wait_seconds}s, "
               f"poll timeout {poll_timeout}s")
+        last_paid = load_last_paid(state_path(settings.wallet_dir))
+        if last_paid is None:
+            print("  cooldown   : no PAID grant recorded — a claim would run")
+        else:
+            until = cooldown_until(last_paid, settings.cooldown_buffer_minutes)
+            left = until - time.time()
+            if left > 0:
+                print(f"  cooldown   : PAID recorded; silent for another "
+                      f"{format_wait(left)} (24h + "
+                      f"{settings.cooldown_buffer_minutes}m buffer)")
+            else:
+                print("  cooldown   : over — a claim would run")
         # Still check the wallet folder exists, so a wrong WALLET_DIR
         # is caught here instead of at the first real claim.
         folder = Path(settings.wallet_dir)
@@ -559,6 +635,25 @@ def main() -> int:
                 "mnemonic.txt + address.txt yet."
             )
         return 0
+
+    # Local cooldown: after a PAID grant, stay silent for 24h plus
+    # the buffer — no request at all. A pending async receipt wins:
+    # a queued grant is resumed below, never skipped.
+    if not args.ignore_cooldown and load_receipt(
+        receipt_path(settings.wallet_dir)
+    ) is None:
+        last_paid = load_last_paid(state_path(settings.wallet_dir))
+        if last_paid is not None:
+            until = cooldown_until(last_paid, settings.cooldown_buffer_minutes)
+            left = until - time.time()
+            if left > 0:
+                print(
+                    f"COOLDOWN last grant paid "
+                    f"{format_wait(time.time() - last_paid)} ago; "
+                    f"next claim in {format_wait(left)} "
+                    f"(24h + {settings.cooldown_buffer_minutes}m buffer)"
+                )
+                return 3
 
     keypair = load_agent_keypair(settings.wallet_dir)
     opener = build_opener(settings, args.proxy)
@@ -592,6 +687,8 @@ def main() -> int:
     print("\n=== RESULT ===")
     if answer.get("txHash"):
         print(f"  {keypair.ss58_address}  PAID  tx={answer['txHash']}")
+        # Start the local 24h + buffer cooldown from this grant.
+        save_last_paid(state_path(settings.wallet_dir), time.time())
         return 0
     if answer.get("pending"):
         print(f"  {keypair.ss58_address}  PENDING (grant queued; "

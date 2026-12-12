@@ -47,6 +47,11 @@ class Settings:
     # Seconds to poll a pending async claim receipt per run before
     # saving it for the next run to resume (exit code 2 = PENDING).
     poll_timeout_seconds: int = 600
+    # Local faucet cooldown: after a PAID grant the wallet cannot
+    # claim again for 24 hours (faucet rule). faucet.py records the
+    # PAID time and stays silent for 24h + this buffer, instead of
+    # claiming and being refused every cron run.
+    cooldown_buffer_minutes: int = 10
     proxy: str = ""
     # Settle. Read from .env when present, else these defaults.
     rpc_wss: str = DEFAULT_RPC_WSS
@@ -127,6 +132,7 @@ def load_settings(env_path: str = ".env") -> Settings:
     attempts = pick_int("FAUCET_ATTEMPTS", 4)
     wait_seconds = pick_int("FAUCET_WAIT_SECONDS", 30)
     poll_timeout_seconds = pick_int("FAUCET_POLL_TIMEOUT_SECONDS", 600)
+    cooldown_buffer_minutes = pick_int("FAUCET_COOLDOWN_BUFFER_MINUTES", 10)
     if attempts < 1:
         raise ValueError(f"FAUCET_ATTEMPTS must be at least 1, got {attempts}")
     if wait_seconds < 0:
@@ -134,6 +140,11 @@ def load_settings(env_path: str = ".env") -> Settings:
     if poll_timeout_seconds < 0:
         raise ValueError(
             f"FAUCET_POLL_TIMEOUT_SECONDS must be 0 or more, got {poll_timeout_seconds}"
+        )
+    if cooldown_buffer_minutes < 0:
+        raise ValueError(
+            "FAUCET_COOLDOWN_BUFFER_MINUTES must be 0 or more, "
+            f"got {cooldown_buffer_minutes}"
         )
     escrow_fee_buffer = pick_float("ESCROW_FEE_BUFFER", 1.0)
     min_free_to_shoot = pick_float("MIN_FREE_TO_SHOOT", 1.6)
@@ -180,6 +191,7 @@ def load_settings(env_path: str = ".env") -> Settings:
         attempts=attempts,
         wait_seconds=wait_seconds,
         poll_timeout_seconds=poll_timeout_seconds,
+        cooldown_buffer_minutes=cooldown_buffer_minutes,
         proxy=pick("FLOP_PROXY", ""),
         rpc_wss=pick("FLOP_RPC_WSS", DEFAULT_RPC_WSS),
         voucher_asset=pick("VOUCHER_ASSET", DEFAULT_VOUCHER_ASSET),
