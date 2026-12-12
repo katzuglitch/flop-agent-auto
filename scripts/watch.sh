@@ -2,17 +2,17 @@
 # watch.sh — the watcher (hook) for flop-agent-auto.
 #
 # Who does what (read this first — it is the design of the whole repo):
-#   cron + THIS script execute. The AI agent only reports.
+#   cron + THIS script execute everything. The AI agent only does
+#   the initial setup, then stays silent — it never reports PAID,
+#   SETTLED, errors, or anything else, and only answers when the
+#   user asks (scripts/status.py). That keeps the agent out of the
+#   loop and its token use near zero.
 #   Cron calls this script every 15 minutes. This script decides, on
 #   its own, whether to run faucet.py and settle.py, runs them, and
-#   writes one log line per run to logs/watch.log. No AI agent is in
-#   the loop: the system keeps working even if the agent is offline,
-#   and the agent can never fire a shot by mistake — only this script
-#   and the guards inside faucet.py / settle.py can.
-#   The agent's job is only to read logs/watch.log and tell the user
-#   what happened: PAID, SETTLED, a fee-guard abort, a 429. On an
-#   idle run (503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL) it
-#   stays silent.
+#   writes one log line per run to logs/watch.log. The system keeps
+#   working even if the agent is offline, and the agent can never
+#   fire a shot by mistake — only this script and the guards inside
+#   faucet.py / settle.py can.
 #
 # What one run does, in order:
 #   1. Stop file? If logs/STOP (or logs/settle/STOP) exists, do

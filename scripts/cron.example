@@ -1,13 +1,12 @@
 # flop-agent-auto — crontab example (copy-paste ready).
 #
 # WHO DOES WHAT (the design of this repo):
-#   cron + scripts/watch.sh execute. The AI agent only reports.
-#   Cron calls the watcher every 15 minutes. The watcher decides
-#   whether to claim or settle, runs the scripts, and writes one log
-#   line per run to logs/watch.log. The agent never fires a shot — it
-#   only reads logs/watch.log and tells you what happened (PAID,
-#   SETTLED, a fee-guard abort, a 429), and stays silent on idle runs
-#   (503 busy, SKIP, TOTAL_FAIL).
+#   cron + scripts/watch.sh execute everything. The AI agent only
+#   does the initial setup, then stays silent — no reports at all.
+#   It answers only when you ask (scripts/status.py: voucher,
+#   faucet, watcher). Cron calls the watcher every 15 minutes; the
+#   watcher decides whether to claim or settle, runs the scripts,
+#   and writes one log line per run to logs/watch.log.
 #
 # HOW TO INSTALL (run: crontab -e, paste the line, save, quit):
 #
