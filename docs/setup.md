@@ -17,7 +17,7 @@ this repo, and it never changes:
 - **The AI agent only reports.** It never fires a shot or a claim
   itself. It reads `logs/watch.log` and tells you what happened —
   PAID, SETTLED, a fee-guard abort, a 429 — and stays silent on idle
-  runs (503 busy, PENDING, SKIP, TOTAL_FAIL). If you use an AI agent, see
+  runs (503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL). If you use an AI agent, see
   [If you use an AI agent](#if-you-use-an-ai-agent) below; the agent
   is a reporter, not the executor.
 
@@ -229,6 +229,10 @@ submits the claim, then polls the grant status until it lands.
   wallet folder (mode `600`, never printed) and the next run
   resumes polling it before claiming again — so a queued grant is
   never double-claimed. Exit code 2; this is not a failure.
+- `COOLDOWN` — this wallet already got a grant less than 24 hours
+  ago. The script records the PAID time and stays silent (no
+  request at all) until 24 hours plus a 10 minute buffer have
+  passed, then claims again. Exit code 3; handled, not a failure.
 - Busy answers (`503`, "capacity full", daily cap) — a queue is
   full. That is not your fault. The script waits the faucet's
   Retry-After and retries with the correct nonce by itself.
@@ -383,7 +387,7 @@ reports, it does not execute:
 > watch.sh do the actual claiming and settling). Tell me only when
 > something worth knowing happened: FAUCET PAID, SETTLE SETTLED, a
 > fee-guard abort, or a 429. Stay silent on idle runs (503 busy,
-> PENDING, SKIP, TOTAL_FAIL, FAUCET-DOWN). If logs/STOP exists, the system is
+> PENDING, COOLDOWN, SKIP, TOTAL_FAIL, FAUCET-DOWN). If logs/STOP exists, the system is
 > paused by me — say so once and stay quiet until I remove it. If a
 > run says SETUP or UNKNOWN, tell me the exact log line and what
 > file I should check. Never ask me for my mnemonic, seed, or

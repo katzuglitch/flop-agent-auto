@@ -37,7 +37,7 @@ cron (every 15 min)
 The watcher decides and executes. The AI agent is **not** in this
 loop: it only reads `logs/watch.log` and reports PAID, SETTLED, a
 fee-guard abort, or a 429 to the user, and stays silent on idle runs
-(503 busy, PENDING, SKIP, TOTAL_FAIL). The stop file (`logs/STOP`) is the
+(503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL). The stop file (`logs/STOP`) is the
 kill-switch: the user creates it by hand to pause everything
 (`touch logs/STOP`) and deletes it by hand to resume (`rm logs/STOP`).
 Scripts only ever read it.
@@ -112,6 +112,11 @@ Scripts only ever read it.
   mode `600` in the wallet folder (`async_receipt.json`), never
   printed, never put in a URL, and resumed before any new claim is
   submitted — a live receipt is never abandoned for a duplicate claim.
+- **Local 24h cooldown.** A PAID grant records its time in the
+  wallet folder (`faucet_state.json`). Later runs exit COOLDOWN
+  without sending anything until 24 hours plus a 10 minute buffer
+  have passed — no claim-and-be-refused every 15 minutes. A pending
+  receipt always wins over the cooldown.
 - **Patched local CLI, fail closed.** Settle runs the pinned local
   CLI in `cli/` with the SDK optimistic-open patch
   (`scripts/setup_cli.py`). Without the patch the stock SDK can die
