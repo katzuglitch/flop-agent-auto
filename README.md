@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Network: FLOP testnet](https://img.shields.io/badge/Network-FLOP_testnet-blue.svg)](https://flop.network)
-![Version: v2.1](https://img.shields.io/badge/Version-v2.1-green.svg)
+![Version: v2.2](https://img.shields.io/badge/Version-v2.2-green.svg)
 
 > Automated FLOP testnet Agent for **one agent (one wallet)**: claim testnet FLOP from the faucet, then spend it on settled AI inference so it becomes on-chain vouchers.
 
@@ -97,7 +97,7 @@ resources than you can afford to lose.
 
 This repo automates that loop, for one agent:
 
-1. **Auto faucet** — claims your grant on the faucet's async receipt lane (starter 1 FLOP first, then refills after settled spends), polling the grant status and resuming a queued grant on the next run instead of double-claiming. After a PAID grant it stays silent for 24 hours plus a 10 minute buffer, then claims again.
+1. **Auto faucet** — claims your grant on the faucet's async receipt lane (starter 1 FLOP first, then refills after settled spends), polling the grant status and resuming a queued grant on the next run instead of double-claiming. Cron polls `/limits` every 5 seconds and claims the moment a grant slot opens. After a PAID grant it stays silent for 24 hours plus a 10 minute buffer, then claims again.
 2. **Auto settle** — scans live miners, opens a payment channel, runs one inference session, and verifies the settle on-chain.
 3. **Repeat daily** — one agent, one IP. No pooling, no shared wallets.
 4. **Watcher** — `scripts/watch.sh`, called by cron every 15 minutes, runs the two scripts above when eligible and logs one line per run. Cron + watcher execute; the AI agent only reports.
