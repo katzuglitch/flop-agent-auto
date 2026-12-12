@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Network: FLOP testnet](https://img.shields.io/badge/Network-FLOP_testnet-blue.svg)](https://flop.network)
-![Version: v2.2](https://img.shields.io/badge/Version-v2.2-green.svg)
+![Version: v2.3](https://img.shields.io/badge/Version-v2.3-green.svg)
 
 > Automated FLOP testnet Agent for **one agent (one wallet)**: claim testnet FLOP from the faucet, then spend it on settled AI inference so it becomes on-chain vouchers.
 
@@ -100,7 +100,7 @@ This repo automates that loop, for one agent:
 1. **Auto faucet** — claims your grant on the faucet's async receipt lane (starter 1 FLOP first, then refills after settled spends), polling the grant status and resuming a queued grant on the next run instead of double-claiming. Cron polls `/limits` every 5 seconds and claims the moment a grant slot opens. After a PAID grant it stays silent for 24 hours plus a 10 minute buffer, then claims again.
 2. **Auto settle** — scans live miners, opens a payment channel, runs one inference session, and verifies the settle on-chain.
 3. **Repeat daily** — one agent, one IP. No pooling, no shared wallets.
-4. **Watcher** — `scripts/watch.sh`, called by cron every 15 minutes, runs the two scripts above when eligible and logs one line per run. Cron + watcher execute; the AI agent only reports.
+4. **Watcher** — `scripts/watch.sh`, called by cron every 15 minutes, runs the two scripts above when eligible and logs one line per run. Cron + watcher execute everything; the AI agent only does the initial setup, then stays silent and answers only when asked (`scripts/status.py`).
 
 ```mermaid
 flowchart LR
@@ -124,6 +124,7 @@ flop-agent-auto/
 │   ├── config.py
 │   ├── faucet.py
 │   ├── settle.py
+│   ├── status.py
 │   ├── chain.py
 │   ├── scan.py
 │   ├── feeguard.py
@@ -173,9 +174,9 @@ cp .env.example .env
 
 ## Daily automation
 
-**Cron + the watcher execute; the AI agent only reports.** Once the
-manual runs above work, turn on the watcher — one cron line, every
-15 minutes:
+**Cron + the watcher execute everything; the AI agent only sets up,
+then stays silent.** Once the manual runs above work, turn on the
+watcher — one cron line, every 15 minutes:
 
 ```bash
 crontab -e
@@ -189,10 +190,13 @@ only in normal mode (balance >= 1.6) — then writes one line per run
 to `logs/watch.log`. Starter mode (balance 0.9–1.6) is **manual by
 design**: the watcher skips it, and you run `settle.py` by hand once
 for the first settle — one failed auto starter shot can strand a
-brand-new wallet below 0.9 forever. The agent never fires a shot: it
-only reads that log and tells you about PAID, SETTLED, a fee-guard
-abort, or a 429, and stays silent on idle runs. Full steps, including
-how to test the watcher before you trust it: [docs/setup.md](docs/setup.md).
+brand-new wallet below 0.9 forever. After setup the agent reports
+nothing — no PAID, SETTLED, or error messages. It only answers when
+you ask, with one read-only command:
+`.venv/bin/python scripts/status.py` (free, voucher, faucet,
+watcher). That keeps the agent's token use near zero. Full steps,
+including how to test the watcher before you trust it:
+[docs/setup.md](docs/setup.md).
 
 Full steps: [docs/setup.md](docs/setup.md). New to FLOP: [docs/beginners-guide.md](docs/beginners-guide.md).
 
