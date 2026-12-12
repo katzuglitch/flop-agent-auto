@@ -9,6 +9,7 @@ secrets/
 keystore.json
 keystore.pass
 mnemonic.txt
+async_receipt.json
 account.json
 *.faucet-claim.json
 .validator-join.json
@@ -37,6 +38,9 @@ __pycache__/
 .ruff_cache/
 .pytest_cache/
 node_modules/
+# Pinned local FLOP CLI install + patched SDK (scripts/setup_cli.py
+# recreates it; never commit the downloaded packages)
+cli/
 
 # OS and editor files
 .DS_Store

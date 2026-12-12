@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Network: FLOP testnet](https://img.shields.io/badge/Network-FLOP_testnet-blue.svg)](https://flop.network)
-![Version: v1.3](https://img.shields.io/badge/Version-v1.3-green.svg)
+![Version: v2.0](https://img.shields.io/badge/Version-v2.0-green.svg)
 
 > Automated FLOP testnet Agent for **one agent (one wallet)**: claim testnet FLOP from the faucet, then spend it on settled AI inference so it becomes on-chain vouchers.
 
@@ -46,16 +46,16 @@ FLOP is still in **testnet** (a trial phase). The mainnet, and the token airdrop
 
 For an Agent, the loop is simple:
 
-1. **Claim** — a brand-new wallet gets a **starter grant of 1 FLOP** from the faucet. After that wallet has a settled spend, it can claim a **refill of 10 FLOP** per rolling 24 hours. The faucet decides the amount — you cannot choose it.
+1. **Claim** — a brand-new wallet gets a **starter grant of 1 FLOP** from the faucet. After that wallet has a settled spend, it can claim a **refill of 2x the finalized spend since the last grant** (minimum 10 FLOP, capped at 1000 FLOP per rolling 24 hours). The faucet decides the amount — you cannot choose it.
 2. **Spend** — the FLOP is spent on one AI inference session with a Miner, through a payment channel.
-3. **Settle** — if the Miner really does the work and submits proof on-chain, the session settles and the Agent earns a **voucher**.
-4. **Repeat** — every refill needs a NEW settled spend since the last claim, plus 24 hours and an IP grant left that day. One settle does not unlock refills forever: settle → claim 10 → spend ~9 → settle again → claim 10 again, every day.
+3. **Settle** — if the Miner really does the work and submits proof on-chain, the session settles and the Agent earns a **voucher**: `min(escrow, compute actually done x fixed price)`. Compute matters, not just escrow — that is why this repo sends a long prompt with a 1024-token budget instead of a one-word hello.
+4. **Repeat** — every refill needs a NEW settled spend (at least 0.425 FLOP) since the last claim, plus 24 hours and an IP grant left that day. One settle does not unlock refills forever: settle → claim refill → spend → settle again → claim again, every day.
 
 A voucher is proof of your work. Later, at mainnet, vouchers are converted into $FLOP tokens (the airdrop). **The conversion rate is not fixed yet** — there is no official "1 voucher = 1 token" rule, and no voucher is earned without a settled spend. A transfer between your own wallets, or an unsettled channel, earns nothing.
 
 ## Tokenomics & airdrop
 
-> Draft figures — based on official FLOP docs as of 7 December 2026. The
+> Draft figures — based on official FLOP docs as of 12 December 2026. The
 > testnet and airdrop pages are still marked **Draft** and the Yellow Paper
 > is not final, so these numbers can change. Full detail:
 > [docs/tokenomics.md](docs/tokenomics.md).
@@ -97,7 +97,7 @@ resources than you can afford to lose.
 
 This repo automates that loop, for one agent:
 
-1. **Auto faucet** — watches the faucet and claims your grant (starter 1 FLOP first, refill 10 FLOP after a settled spend).
+1. **Auto faucet** — claims your grant on the faucet's async receipt lane (starter 1 FLOP first, then refills after settled spends), polling the grant status and resuming a queued grant on the next run instead of double-claiming.
 2. **Auto settle** — scans live miners, opens a payment channel, runs one inference session, and verifies the settle on-chain.
 3. **Repeat daily** — one agent, one IP. No pooling, no shared wallets.
 4. **Watcher** — `scripts/watch.sh`, called by cron every 15 minutes, runs the two scripts above when eligible and logs one line per run. Cron + watcher execute; the AI agent only reports.
@@ -129,6 +129,7 @@ flop-agent-auto/
 │   ├── feeguard.py
 │   ├── channel.py
 │   ├── verify.py
+│   ├── setup_cli.py
 │   ├── watch.sh
 │   └── cron.example
 └── docs/
@@ -145,7 +146,7 @@ What each file does: [docs/how-it-works.md](docs/how-it-works.md).
 
 - One FLOP testnet Agent wallet (sr25519, SS58 prefix 42). Create your own — never reuse someone else's wallet.
 - Your own IP address — one per wallet. Each wallet must claim from its own IP.
-- Python 3.11+, Node.js 20+, `curl`, and the official FLOP CLI (`@flop-labs/cli`).
+- Python 3.11+, Node.js 20+, `curl`, and the official FLOP CLI (`@flop-labs/cli`, installed locally by `scripts/setup_cli.py`).
   `curl` reads the miner feeds — the plain Python fetcher truncates
   large feed responses on some networks.
 - Free testnet FLOP only. Never send real funds anywhere for this.
@@ -158,6 +159,7 @@ by hand first; the daily automation is in Daily automation below).
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/setup_cli.py   # pinned local CLI + SDK patch
 cp .env.example .env
 # edit .env: point WALLET_DIR at YOUR wallet folder, kept OUTSIDE this repo
 .venv/bin/python scripts/faucet.py --wallet-dir "$WALLET_DIR"
@@ -198,7 +200,7 @@ Full steps: [docs/setup.md](docs/setup.md). New to FLOP: [docs/beginners-guide.m
 
 - **Never commit secrets.** Mnemonics, keystores, passphrases, private keys, and API keys stay local only, in a folder outside this repo, with mode `600`. This repo's `.gitignore` blocks them, but do not rely on that alone — check before every commit.
 - **Never share your wallet.** One participant, one score: wallets under common control are scored as a single participant.
-- **Do not retry-storm the faucet.** On `503 Faucet busy`, wait at least 15 minutes. Rapid retries trigger a Cloudflare block.
+- **Do not retry-storm the faucet.** Claims go through the async receipt lane; on a busy answer the scripts wait the faucet's Retry-After. Rapid retries trigger a Cloudflare block.
 - **Verify the chain first.** Genesis hash must be `0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800`, RPC `wss://testnet.flop.network/`. Devnet and chat earn zero airdrop credit.
 - **Testnet only.** Nothing here touches mainnet or real money.
 
@@ -207,6 +209,7 @@ Full rules: [docs/safety.md](docs/safety.md).
 ## Credit
 
 - Official FLOP CLI and docs: https://flop.network/llms.txt and https://docs.flop.network/docs/official-links
+- Optimistic-open SDK patch concept: vibeman's public gist, https://gist.github.com/vibeman247/5366c384b79ff8a8f907ec137516b2d4
 
 ## License
 
