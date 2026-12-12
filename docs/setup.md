@@ -328,7 +328,11 @@ What happens now, every 15 minutes, with no one watching:
 2. It refuses to run twice at once (a settle can take up to ~25
    minutes, so a cron fire landing mid-settle logs `SKIP` — normal,
    not an error).
-3. It checks `/limits` once, then runs `faucet.py` once.
+3. It runs `faucet.py --watch`: poll `/limits` every 5 seconds
+   for up to 12 minutes and claim the moment `pendingGrants`
+   drops (a slot opened) or the queue is low — otherwise claim
+   once at the end of the window. During the 24h cooldown it
+   sends nothing at all.
 4. It runs `settle.py --check-only` (read-only balance check). Only
    if the wallet can shoot in **normal mode** (free >= 1.6) does it
    run `settle.py` once. Starter mode (free 0.9–1.6) is **manual
@@ -387,7 +391,7 @@ reports, it does not execute:
 > watch.sh do the actual claiming and settling). Tell me only when
 > something worth knowing happened: FAUCET PAID, SETTLE SETTLED, a
 > fee-guard abort, or a 429. Stay silent on idle runs (503 busy,
-> PENDING, COOLDOWN, SKIP, TOTAL_FAIL, FAUCET-DOWN). If logs/STOP exists, the system is
+> PENDING, COOLDOWN, SKIP, TOTAL_FAIL). If logs/STOP exists, the system is
 > paused by me — say so once and stay quiet until I remove it. If a
 > run says SETUP or UNKNOWN, tell me the exact log line and what
 > file I should check. Never ask me for my mnemonic, seed, or

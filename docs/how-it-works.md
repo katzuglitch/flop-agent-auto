@@ -25,9 +25,10 @@ cron (every 15 min)
   -> scripts/watch.sh
        -> stop file? logs/STOP exists -> do nothing, log STOP
        -> already running? -> log SKIP, exit
-       -> check /limits once (one curl, silent if down)
-       -> faucet.py once (async claim + status poll; a queued grant
-          is saved as a receipt and resumed next run; never a 429 retry)
+       -> faucet.py --watch (poll /limits every 5s up to 12 min,
+          claim when pendingGrants drops or at window end; async
+          claim + status poll; a queued grant is saved as a receipt
+          and resumed next run; silent in cooldown; never a 429 retry)
        -> settle.py --check-only (read-only balance check)
        -> balance >= 1.6 (normal mode)? settle.py once (fee guard, live scan, on-chain verify)
        -> balance 0.9–1.6 (starter mode)? SKIP — manual only, run settle.py by hand
@@ -46,7 +47,7 @@ Scripts only ever read it.
 
 | Script | Job |
 | --- | --- |
-| `scripts/faucet.py` | Sign the faucet claim, send it on the async receipt lane, poll the grant status, handle 503 / 429 honestly |
+| `scripts/faucet.py` | Watch /limits for a slot, sign the faucet claim, send it on the async receipt lane, poll the grant status, handle 503 / 429 / cooldown honestly |
 | `scripts/settle.py` | Settle, one session — the orchestrator (run this one) |
 | `scripts/chain.py` | RPC, Flopscan, HTTP fetching, stuck-channel recovery |
 | `scripts/setup_cli.py` | One-time setup: pinned local CLI install + SDK optimistic-open patch |
