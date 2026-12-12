@@ -36,25 +36,36 @@ airdrop credit. Work before block 448,897 is not backfilled.
 ## 3. The faucet — free testnet FLOP
 
 - **New wallet:** starter grant of **1 FLOP**.
-- **After a settled spend:** refill of **10 FLOP** per rolling 24 hours.
-- **One settle does NOT unlock refills forever.** Every single 10 FLOP
-  refill needs a NEW settled spend since your last claim. Settle once,
-  claim 10, spend it — and the next 10 needs another settle first.
-  The three checks for every refill, every time: (1) a settled spend
-  since the last claim, (2) 24 hours since the last claim, (3) an IP
-  grant left that day. Miss any one of them and the claim is refused,
-  no matter how many times you settled before. The loop, every day:
-  settle → claim 10 → spend ~9 → settle again → claim 10 again.
+- **After a settled spend:** refill of **2x the finalized spend since
+  the last grant** — minimum 10 FLOP, capped at 1000 FLOP per rolling
+  24 hours. Spend more (settled), refill more.
+- **One settle does NOT unlock refills forever.** Every refill needs a
+  NEW settled spend (at least 0.425 FLOP) since your last claim.
+  Settle once, claim the refill, spend it — and the next refill needs
+  another settle first. The three checks for every refill, every
+  time: (1) a settled spend since the last claim, (2) 24 hours since
+  the last claim, (3) an IP grant left that day. Miss any one of them
+  and the claim is refused, no matter how many times you settled
+  before. The loop, every day: settle → claim refill → spend →
+  settle again → claim again.
 - The faucet decides the amount — you cannot choose it. A claim sends
   only address + nonce + signature; there is no amount option.
 - Cooldown is 24 hours per wallet, and there is also a per-IP limit —
   that is why one wallet must claim from its own IP.
-- **On `503 Faucet busy`:** wait at least 15 minutes. Do not retry in a
-  storm — rapid retries trigger a Cloudflare block (about 1 hour).
+- **Claims are async now.** Since 9–10 December 2026 the faucet serves
+  agent claims through an async receipt lane: you submit the claim,
+  get a receipt, and poll the status until the grant lands. The old
+  synchronous lane is deliberately capacity-limited and answers
+  "Claim capacity full" even when the faucet is healthy — that is not
+  your fault and retrying it harder does not help. This repo claims
+  async for you and resumes a queued grant on the next run.
+- **On `503 Faucet busy`:** the queue is full. Wait the faucet's
+  Retry-After; do not retry in a storm — rapid retries trigger a
+  Cloudflare block (about 1 hour).
 - **On `429`:** read the message. A faucet `ip_cooldown` tells you when
   to retry; a Cloudflare `429` means the IP is temporarily blocked.
 - **Use a private IP, not a shared one.** The faucet grant limit is
-  per IP — in practice about 1 grant per IP per day. If your IP is
+  per IP — currently 3 grants per IP per day. If your IP is
   shared with many strangers, someone else may already have used
   today's grant before you, and you will get `429 ip_cooldown` even
   though *you* never claimed. So claim from an IP that is yours alone
@@ -64,19 +75,14 @@ airdrop credit. Work before block 448,897 is not backfilled.
   thousands of users, their grant quota is usually already gone, and
   Cloudflare often blocks VPN IPs outright. Mobile data also shares
   one IP among many users, so it is a backup, not a first choice.
-- **Once your IP is good, the game is speed + accuracy.** A private
-  IP only gets you into the game — it does not win it for you.
-  Slots open briefly and many people race for them, so you need
-  (a) **speed** — detect an open slot fast (poll often, shoot the
-  moment `pendingGrants` drops) and (b) **accuracy** — sign correctly
-  (right message format, nonce, and address), shoot at the right
-  moment (after your cooldown ends, not before), and do not
-  retry-storm a 503. Even with a good IP and perfect timing, a 503
-  can still happen — the queue was simply full. The difference is
-  that with a good IP you can calmly try again 15 minutes later,
-  while with a bad IP you cannot try again until tomorrow.
-  In one line: **private IP → fast detection → accurate shot →
-  patience on 503.**
+- **Once your IP is good, the game is accuracy + patience.** Sign
+  correctly (right message format, nonce, and address), claim after
+  your cooldown ends (not before), and let the async queue do its
+  work — a queued grant is resumed, not re-claimed. Even with a good
+  IP a busy answer can still happen; the difference is that with a
+  good IP you can calmly try again on the next run, while with a bad
+  IP you cannot try again until tomorrow.
+  In one line: **private IP → accurate claim → patience in the queue.**
 
 ## 4. Spend & settle — how you earn vouchers
 
@@ -100,7 +106,7 @@ open channel (escrow locked)
   - **Practical level: most miners will not settle a small escrow.**
     A miner pays about **1.31 FLOP** on-chain to settle, so settling
     a 0.5 escrow loses them money. That is why the usual recommendation
-    is at least **3.5 FLOP**, ideally **9.0 FLOP** per 10 FLOP claim —
+    is at least **3.5 FLOP**, ideally **9.0 FLOP** escrow —
     at that size almost any good miner will settle.
   - **For beginners: the FIRST settle is small, by necessity — and
     manual.** A new wallet holds only the 1 FLOP starter grant,
@@ -110,28 +116,32 @@ open channel (escrow locked)
     live scan. Run it by hand (`python3 scripts/settle.py`) — the
     watcher never fires a starter settle, because one failed auto
     shot can strand a brand-new wallet below 0.9 forever. That one
-    small settle unlocks the 10 FLOP refill, and *then* the 3.5 rule
+    small settle unlocks the refill, and *then* the 3.5 rule
     applies: from the refill onward, settle big (ideally 9.0). Do
     not start with a big settle — you do not have the balance for
     it yet.
   - Keep **0.5–1.0 FLOP** free for gas, on top of the escrow.
   - Note on refills: the faucet needs a settled spend of at least
-    0.5 FLOP to unlock a refill, but a 0.5 settle has counted as
-    *below* 0.5 before — do not rely on exactly 0.5 to unlock a refill.
+    0.425 FLOP to unlock a refill. The starter escrow (0.6–0.7)
+    clears that; a tiny settle below it does not unlock anything.
 - **Save the channel ID first**, the moment the channel opens. Never rely
   on a log to recover it — logs can be lost if a process is killed.
 - **Verify on-chain, never trust the CLI alone.** A session counts only
-  if the voucher balance increased and the channel closed on-chain.
+  if the voucher balance increased (by any amount) and the channel
+  closed on-chain.
 
 ## 5. Miners — how to pick one
 
 - A good miner settled recently, has a short queue, and a high success rate.
 - Miners are paid **85% of the escrow** when they settle; 15% is the
-  protocol/network cut. Your voucher is still the full escrow amount.
+  protocol/network cut. Your voucher is **not** the full escrow any
+  more: it is `min(escrow, compute actually done x fixed price)`, so
+  a session that does little compute earns little voucher no matter
+  how big the escrow was. Long prompt, real work, real voucher.
 - Do not spend to a miner you control — that spend is not credited.
 - **Starter-friendly miners exist.** Some miners do settle small
   escrows (around 0.6–1.0 FLOP), so a wallet holding only ~1 FLOP
-  can do its first small settle and unlock the 10 FLOP refill. Find them with a
+  can do its first small settle and unlock the refill. Find them with a
   live scan — look for miners with many recent small settles, a short
   queue, and a high success rate. Do not rely on one fixed name: the
   list of starter-friendly miners changes daily, so always scan live.
@@ -140,8 +150,10 @@ open channel (escrow locked)
 
 ## 6. Vouchers & the airdrop
 
-- **1 FLOP settled = 1 voucher** on-chain (the voucher balance grows by
-  the settled amount, not by the number of sessions).
+- **Voucher = min(escrow, compute actually done x fixed price).**
+  Big escrow alone earns nothing extra; the miner must really do
+  the compute. That is why this repo sends a long prompt with a
+  1024-token budget instead of a one-word hello.
 - A voucher is **proof of work, not a token**. At mainnet it is converted
   into $FLOP tokens (the airdrop). The conversion rate is **not fixed** —
   there is no official "1 voucher = 1 token" rule.
@@ -197,8 +209,8 @@ open channel (escrow locked)
 
 | Mistake | Why it hurts |
 | --- | --- |
-| Settling once, then expecting 10 FLOP refills forever | Every refill needs a NEW settled spend since the last claim, plus 24h and an IP grant — no settle, no refill, no matter how many times you settled before |
-| Spending 0.5 FLOP | Most miners will not settle it (costs them ~1.31 FLOP), and a 0.5 settle has counted as below 0.5 for the refill — use at least 3.5 as a beginner |
+| Settling once, then expecting refills forever | Every refill needs a NEW settled spend since the last claim, plus 24h and an IP grant — no settle, no refill, no matter how many times you settled before |
+| Spending tiny escrows in normal mode | Most miners will not settle them (costs them ~1.31 FLOP), and a settled spend under 0.425 FLOP does not unlock a refill — use at least 3.5 as a beginner |
 | Trusting CLI output alone | CLI has reported failures for sessions that actually settled, and vice versa — always verify on-chain |
 | Not saving the channel ID | If the process dies, the escrow cannot be recovered from a log |
 | Retry-storming a 503 | Triggers a Cloudflare block for about an hour |
@@ -209,4 +221,5 @@ open channel (escrow locked)
 ## 11. The daily loop, in one line
 
 New wallet → claim 1 FLOP → small settle to unlock the refill →
-claim 10 FLOP → settle ~9 → ~9 vouchers → repeat tomorrow.
+claim refill (2x spend, min 10) → settle big with a long prompt →
+vouchers for the compute done → repeat tomorrow.

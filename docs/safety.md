@@ -13,7 +13,12 @@ Read this before you run anything in this repo.
   RPC `wss://testnet.flop.network/`. Devnet and chat earn zero airdrop credit.
 - **One participant, one score.** Wallets under common control are scored
   as a single participant. Manufactured activity can be flagged and forfeited.
-- **No faucet retry storms.** On `503 Faucet busy`, wait at least 15 minutes.
+- **No faucet retry storms.** Claims use the async receipt lane; on a
+  busy answer, wait the faucet's Retry-After. Rapid retries trigger a
+  Cloudflare block.
+- **The async receipt is a credential.** A queued grant's receipt lives
+  mode `600` in the wallet folder (`async_receipt.json`) — never print
+  it, never put it in a URL, never commit it.
 - **Verify on-chain.** A settle counts only when the voucher increased and
   the channel closed on-chain — never trust CLI output alone.
 - **Official links only.** Cross-check announcements against

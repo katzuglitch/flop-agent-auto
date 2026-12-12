@@ -17,7 +17,7 @@ this repo, and it never changes:
 - **The AI agent only reports.** It never fires a shot or a claim
   itself. It reads `logs/watch.log` and tells you what happened —
   PAID, SETTLED, a fee-guard abort, a 429 — and stays silent on idle
-  runs (503 busy, SKIP, TOTAL_FAIL). If you use an AI agent, see
+  runs (503 busy, PENDING, SKIP, TOTAL_FAIL). If you use an AI agent, see
   [If you use an AI agent](#if-you-use-an-ai-agent) below; the agent
   is a reporter, not the executor.
 
@@ -31,8 +31,8 @@ You need:
 
 - A computer that stays on (a laptop that sleeps will miss cron
   runs — that is fine, it just resumes when it wakes up).
-- **Your own IP address.** The faucet grant limit is per IP — about
-  1 grant per IP per day in practice. Claim from your own home Wi-Fi
+- **Your own IP address.** The faucet grant limit is per IP —
+  currently 3 grants per IP per day. Claim from your own home Wi-Fi
   if you can. Do not use public Wi-Fi, a shared school/office
   network, a commercial VPN, or a free proxy: their IPs are shared
   with thousands of strangers, the day's grant is usually already
@@ -55,12 +55,9 @@ If any of them is missing, install it with your system package
 manager (`apt`, `brew`, `winget` — whichever your computer uses),
 then run the three checks again.
 
-Check the official FLOP CLI (this downloads it once with `npx` —
-no install step, no global install):
-
-```bash
-npx --yes @flop-labs/cli@0.11.1 --version
-```
+The official FLOP CLI is installed locally inside the repo in
+step 3 (pinned version + a small SDK patch) — no global install,
+and no `npx` cache that could silently lose the patch.
 
 ## 2. Get the code
 
@@ -72,7 +69,7 @@ cd flop-agent-auto
 > If you were given the folder another way (a zip, a USB stick),
 > `cd` into it instead and skip the clone.
 
-## 3. Install the Python dependencies (in a venv)
+## 3. Install the dependencies (Python venv + local CLI)
 
 Never install Python packages into your system Python — use a
 virtual environment (a private folder of packages for this repo
@@ -91,6 +88,24 @@ Check it worked:
 
 That should print `ok`. (The `.venv/` folder is git-ignored; it
 holds about 100 MB of libraries and is never uploaded.)
+
+Then install the official FLOP CLI locally, with its SDK patch:
+
+```bash
+.venv/bin/python scripts/setup_cli.py
+```
+
+That installs the pinned CLI (`@flop-labs/cli@0.11.1`) into `cli/`
+(git-ignored, recreated by the same command any time) and applies
+the **optimistic-open patch** to its SDK. Without the patch, the
+stock CLI can die at "open submission outcome unknown" before the
+prompt is ever sent — escrow locked, miner never served, no
+voucher. `settle.py` refuses to shoot with a missing or unpatched
+CLI and names this setup command instead. Verify any time with:
+
+```bash
+.venv/bin/python scripts/setup_cli.py --check
+```
 
 ## 4. Create your own wallet
 
@@ -112,7 +127,7 @@ show it to anyone or paste it anywhere**:
 
 ```bash
 export FLOP_KEYSTORE_PASS='choose-a-strong-password-here'
-npx --yes @flop-labs/cli@0.11.1 keys generate \
+cli/node_modules/.bin/flop keys generate \
   --type sr25519 \
   --out ~/my-flop-wallet/keystore.json \
   --password-env FLOP_KEYSTORE_PASS \
@@ -205,12 +220,19 @@ wallet folder, fix `WALLET_DIR` in `.env` before going on.
 
 What you should see:
 
+Claims go through the faucet's **async receipt lane**: the script
+submits the claim, then polls the grant status until it lands.
+
 - `PAID tx=0x...` — success. A brand-new wallet gets a starter
   grant of **1 FLOP**.
-- `503 Faucet busy` — the queue is full. That is not your fault.
-  Wait at least 15 minutes and try again; the script retries 4
-  times at 30 seconds with the same nonce by itself.
-- `429` — this IP already got a grant today (faucet) or is
+- `PENDING` — the grant is queued. The receipt is saved in your
+  wallet folder (mode `600`, never printed) and the next run
+  resumes polling it before claiming again — so a queued grant is
+  never double-claimed. Exit code 2; this is not a failure.
+- Busy answers (`503`, "capacity full", daily cap) — a queue is
+  full. That is not your fault. The script waits the faucet's
+  Retry-After and retries with the correct nonce by itself.
+- `429` — this IP already got its grants today (faucet) or is
   temporarily blocked (Cloudflare). The script stops — never retry
   a 429 in a loop. Wait ~24 hours (faucet) or ~1 hour (Cloudflare),
   or claim from a different IP.
@@ -244,9 +266,10 @@ the scan, a fee estimate inside the guard), run it once:
 
 What you should see:
 
-- `=== RESULT: SETTLED ===` — the voucher balance grew by the
-  escrow, the channel closed, and a settle transaction exists.
-  That one settle unlocks the 10 FLOP refill (after 24 hours).
+- `=== RESULT: SETTLED ===` — the voucher balance grew (by
+  min(escrow, compute x fixed price), not necessarily the full
+  escrow), the channel closed, and a settle transaction exists.
+  That one settle unlocks the refill (after 24 hours).
 - `FEE GUARD` — the estimated fee was above the guard (0.3 normal,
   0.2 starter) or could not be estimated. Nothing was sent. Wait
   and try again later; the fee is chain-wide, not the miner's
@@ -257,11 +280,16 @@ What you should see:
   in the wallet. Try again in about 30 minutes.
 - `NOT CONFIRMED` — the chain did not confirm a settle after a
   re-check. Read the line underneath it: it says whether the
-  escrow is still locked in the channel or has returned. Do not
-  shoot again until you know which.
+  escrow is still locked in the channel or has returned. A locked
+  channel past its deadline is expired automatically (escrow
+  refunded); before the deadline the script says when recovery
+  becomes possible. Do not shoot again until the escrow is back.
+- If the CLI fails on the keystore, check `keystore.pass` first —
+  the setup check only confirms the files exist, not that the
+  password inside is the right one.
 
 Check the result on-chain: on Flopscan, your voucher balance
-should have grown by the escrow, and the channel should be Closed
+should have grown, and the channel should be Closed
 with a settle transaction. A starter wallet (1 FLOP) settles a
 small escrow first (0.6–0.7) — that one small settle is what
 unlocks the refill; the big settles (ideally 9.0) come after the
@@ -302,13 +330,14 @@ What happens now, every 15 minutes, with no one watching:
    run `settle.py` once. Starter mode (free 0.9–1.6) is **manual
    only** — the watcher logs `SETTLE SKIP starter mode — manual
    only` and does nothing; you run `settle.py` by hand for that.
-   `settle.py` itself refuses a locked escrow, enforces the
-   fee guard, scans miners live, and verifies on-chain.
+   `settle.py` itself recovers a stuck channel past its deadline
+   (never shoots over a locked escrow), enforces the fee guard,
+   scans miners live, and verifies on-chain.
 5. It writes **one line** to `logs/watch.log`, for example:
 
 ```text
 2026-12-05 09:15:00 UTC FAUCET PAID tx=0x... | SETTLE SKIP free=0.4
-2026-12-05 09:30:00 UTC FAUCET NOT-PAID 503 busy — next run in 15 min | SETTLE SKIP free=0.4
+2026-12-05 09:30:00 UTC FAUCET PENDING grant queued — next run resumes the receipt | SETTLE SKIP free=0.4
 2026-12-05 10:00:00 UTC FAUCET 429 ip_cooldown — retry ... | SETTLE SETTLED mode=normal free=10.6
 ```
 
@@ -354,7 +383,7 @@ reports, it does not execute:
 > watch.sh do the actual claiming and settling). Tell me only when
 > something worth knowing happened: FAUCET PAID, SETTLE SETTLED, a
 > fee-guard abort, or a 429. Stay silent on idle runs (503 busy,
-> SKIP, TOTAL_FAIL, FAUCET-DOWN). If logs/STOP exists, the system is
+> PENDING, SKIP, TOTAL_FAIL, FAUCET-DOWN). If logs/STOP exists, the system is
 > paused by me — say so once and stay quiet until I remove it. If a
 > run says SETUP or UNKNOWN, tell me the exact log line and what
 > file I should check. Never ask me for my mnemonic, seed, or
@@ -368,7 +397,8 @@ already do the work, and `tail logs/watch.log` is your report.
 A fresh clone must work by following this file alone. If any step
 is missing or unclear here, the file is wrong — fix the file, not
 the user. That test was run during development: clone to an empty
-folder, install into a fresh venv, run both `--dry-run`s, run
+folder, install into a fresh venv, run `scripts/setup_cli.py`
+(install + patch + `--check`), run both `--dry-run`s, run
 `watch.sh --dry-run` and the stop-file test. If you find a step that
 does not work as written, that is a bug in this file — report it with
 the exact command and the exact error.

@@ -1,6 +1,6 @@
 # Tokenomics & Airdrop
 
-> **Draft figures — based on official FLOP docs as of 7 December 2026.**
+> **Draft figures — based on official FLOP docs as of 12 December 2026.**
 > The testnet and airdrop pages are still marked **Draft** (5 October 2026) and the
 > Yellow Paper is not final yet. These numbers can change. This repo is
 > re-checked against the official sources weekly; if they change, this file
@@ -23,6 +23,11 @@ Total airdrop pool at genesis: **4,400,000,000 $FLOP**, split four ways:
 
 - The 1.2 billion Agent pool is split **pro-rata** over all Agent vouchers:
   the more settled compute you bought, the bigger your share of the same pool.
+- **How vouchers mint (changed 9 December 2026):** an Agent voucher is
+  `min(escrow, compute actually done x fixed price)` — not the full
+  escrow. Big escrow with little compute earns little; the fixed price
+  had not been announced at the time of writing, and the new formula
+  was stated to apply to vouchers already earned.
 - **There is no fixed conversion rate.** The docs say the Agent (and Miner
   inference) portions float, and no conversion formula can be published
   before the testnet ends.
