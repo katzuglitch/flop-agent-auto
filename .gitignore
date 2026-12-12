@@ -10,6 +10,7 @@ keystore.json
 keystore.pass
 mnemonic.txt
 async_receipt.json
+faucet_state.json
 account.json
 *.faucet-claim.json
 .validator-join.json
