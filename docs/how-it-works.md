@@ -18,7 +18,7 @@ wallet (1 FLOP starter, then refills of 2x settled spend, min 10)
   -> next day: the settled spend unlocks the next refill
 ```
 
-## The watcher (Automation) — cron + watcher execute, agent reports only
+## The watcher (Automation) — cron + watcher execute, agent silent
 
 ```
 cron (every 15 min)
@@ -36,9 +36,9 @@ cron (every 15 min)
 ```
 
 The watcher decides and executes. The AI agent is **not** in this
-loop: it only reads `logs/watch.log` and reports PAID, SETTLED, a
-fee-guard abort, or a 429 to the user, and stays silent on idle runs
-(503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL). The stop file (`logs/STOP`) is the
+loop: it does the initial setup, then stays silent — it reports
+nothing, on any run, and only answers when the user asks, via the
+read-only `scripts/status.py`. The stop file (`logs/STOP`) is the
 kill-switch: the user creates it by hand to pause everything
 (`touch logs/STOP`) and deletes it by hand to resume (`rm logs/STOP`).
 Scripts only ever read it.
@@ -49,6 +49,7 @@ Scripts only ever read it.
 | --- | --- |
 | `scripts/faucet.py` | Watch /limits for a slot, sign the faucet claim, send it on the async receipt lane, poll the grant status, handle 503 / 429 / cooldown honestly |
 | `scripts/settle.py` | Settle, one session — the orchestrator (run this one) |
+| `scripts/status.py` | Read-only status for when the user asks: free, voucher, faucet, watcher |
 | `scripts/chain.py` | RPC, Flopscan, HTTP fetching, stuck-channel recovery |
 | `scripts/setup_cli.py` | One-time setup: pinned local CLI install + SDK optimistic-open patch |
 | `scripts/scan.py` | Scan miners live, pick the verified ones |

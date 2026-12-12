@@ -14,12 +14,13 @@ this repo, and it never changes:
   `faucet.py` / `settle.py`, and writes one log line per run to
   `logs/watch.log`. The system keeps working even if no AI agent is
   running at all.
-- **The AI agent only reports.** It never fires a shot or a claim
-  itself. It reads `logs/watch.log` and tells you what happened —
-  PAID, SETTLED, a fee-guard abort, a 429 — and stays silent on idle
-  runs (503 busy, PENDING, COOLDOWN, SKIP, TOTAL_FAIL). If you use an AI agent, see
-  [If you use an AI agent](#if-you-use-an-ai-agent) below; the agent
-  is a reporter, not the executor.
+- **The AI agent only sets up, then stays silent.** It does the
+  initial setup with you (install, wallet, first claim and settle,
+  cron), then reports nothing — no PAID, SETTLED, or error
+  messages, ever. The scripts run themselves on the machine. The
+  agent answers only when you ask, with one read-only command:
+  `scripts/status.py` (voucher, faucet, watcher). See
+  [If you use an AI agent](#if-you-use-an-ai-agent) below.
 
 One agent, one wallet, one IP. Nothing here claims or settles for
 more than one wallet, and nothing here pools or transfers FLOP
@@ -382,23 +383,22 @@ rm logs/STOP
 
 ## 10. If you use an AI agent
 
-Copy-paste this to your agent. It is the whole job — the agent
-reports, it does not execute:
+Copy-paste this to your agent. Setup is its whole job — after
+that it stays silent and only answers when asked:
 
-> You are my reporter for flop-agent-auto, not the executor. Never
-> run faucet.py or settle.py yourself, and never fire a shot or a
-> claim. Every 15 minutes, read logs/watch.log (cron + scripts/
-> watch.sh do the actual claiming and settling). Tell me only when
-> something worth knowing happened: FAUCET PAID, SETTLE SETTLED, a
-> fee-guard abort, or a 429. Stay silent on idle runs (503 busy,
-> PENDING, COOLDOWN, SKIP, TOTAL_FAIL). If logs/STOP exists, the system is
-> paused by me — say so once and stay quiet until I remove it. If a
-> run says SETUP or UNKNOWN, tell me the exact log line and what
-> file I should check. Never ask me for my mnemonic, seed, or
-> keystore password, and never print them.
+> Set up flop-agent-auto for me by following docs/setup.md from
+> the start: install, wallet, .env, first faucet claim, first
+> settle by hand, then the cron watcher. Once cron is running,
+> your job is done: the scripts execute everything themselves.
+> Do not report anything to me — no PAID, SETTLED, errors, 429s,
+> nothing. Do not read logs/watch.log on a schedule. Only answer
+> when I ask: run `.venv/bin/python scripts/status.py` and relay
+> the voucher, faucet, and watcher status. Never ask me for my
+> mnemonic, seed, or keystore password, and never print them.
 
 If you have no AI agent, skip this section — cron + the watcher
-already do the work, and `tail logs/watch.log` is your report.
+already do the work. Check status any time with
+`.venv/bin/python scripts/status.py`.
 
 ## Test before you trust it
 
