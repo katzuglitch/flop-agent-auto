@@ -22,6 +22,8 @@ from dataclasses import dataclass
 # are published in the official FLOP docs, not secrets.
 DEFAULT_GENESIS = "0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800"
 DEFAULT_CLAIM_URL = "https://faucet.flop.network/v1/testnet/agent-claims"
+DEFAULT_STATUS_URL = "https://faucet.flop.network/v1/testnet/agent-claims/status"
+DEFAULT_CHAIN_URL = "https://faucet.flop.network/chain"
 DEFAULT_LIMITS_URL = "https://faucet.flop.network/limits"
 DEFAULT_USER_AGENT = "flop-agent-auto/0.1"
 DEFAULT_RPC_WSS = "wss://testnet.flop.network/"
@@ -36,10 +38,15 @@ class Settings:
     wallet_dir: str
     genesis: str = DEFAULT_GENESIS
     claim_url: str = DEFAULT_CLAIM_URL
+    status_url: str = DEFAULT_STATUS_URL
+    chain_url: str = DEFAULT_CHAIN_URL
     limits_url: str = DEFAULT_LIMITS_URL
     user_agent: str = DEFAULT_USER_AGENT
     attempts: int = 4
     wait_seconds: int = 30
+    # Seconds to poll a pending async claim receipt per run before
+    # saving it for the next run to resume (exit code 2 = PENDING).
+    poll_timeout_seconds: int = 600
     proxy: str = ""
     # Settle. Read from .env when present, else these defaults.
     rpc_wss: str = DEFAULT_RPC_WSS
@@ -53,7 +60,7 @@ class Settings:
     # applies to any wallet in that range — a brand-new wallet with
     # only the 1 FLOP starter grant, or an older wallet whose balance
     # fell that low. Without it such a wallet could never settle,
-    # never unlock its 10 FLOP refill, and would be stuck forever.
+    # never unlock its refill, and would be stuck forever.
     # Starter mode uses a thin 0.3 buffer and a strict 0.2
     # fee guard (about a 22x multiplier): it only shoots when the
     # chain is cool. 1.0 -> escrow 0.7, 0.9 -> 0.6, below 0.9 -> stop.
@@ -119,10 +126,15 @@ def load_settings(env_path: str = ".env") -> Settings:
         )
     attempts = pick_int("FAUCET_ATTEMPTS", 4)
     wait_seconds = pick_int("FAUCET_WAIT_SECONDS", 30)
+    poll_timeout_seconds = pick_int("FAUCET_POLL_TIMEOUT_SECONDS", 600)
     if attempts < 1:
         raise ValueError(f"FAUCET_ATTEMPTS must be at least 1, got {attempts}")
     if wait_seconds < 0:
         raise ValueError(f"FAUCET_WAIT_SECONDS must be 0 or more, got {wait_seconds}")
+    if poll_timeout_seconds < 0:
+        raise ValueError(
+            f"FAUCET_POLL_TIMEOUT_SECONDS must be 0 or more, got {poll_timeout_seconds}"
+        )
     escrow_fee_buffer = pick_float("ESCROW_FEE_BUFFER", 1.0)
     min_free_to_shoot = pick_float("MIN_FREE_TO_SHOOT", 1.6)
     fee_guard_max = pick_float("FEE_GUARD_MAX", 0.3)
@@ -161,10 +173,13 @@ def load_settings(env_path: str = ".env") -> Settings:
         wallet_dir=wallet_dir,
         genesis=pick("FLOP_GENESIS", DEFAULT_GENESIS),
         claim_url=pick("FLOP_CLAIM_URL", DEFAULT_CLAIM_URL),
+        status_url=pick("FLOP_STATUS_URL", DEFAULT_STATUS_URL),
+        chain_url=pick("FLOP_CHAIN_URL", DEFAULT_CHAIN_URL),
         limits_url=pick("FLOP_LIMITS_URL", DEFAULT_LIMITS_URL),
         user_agent=pick("FLOP_USER_AGENT", DEFAULT_USER_AGENT),
         attempts=attempts,
         wait_seconds=wait_seconds,
+        poll_timeout_seconds=poll_timeout_seconds,
         proxy=pick("FLOP_PROXY", ""),
         rpc_wss=pick("FLOP_RPC_WSS", DEFAULT_RPC_WSS),
         voucher_asset=pick("VOUCHER_ASSET", DEFAULT_VOUCHER_ASSET),

@@ -1,8 +1,10 @@
 """Chain reads for flop-agent-auto — RPC, Flopscan, and HTTP fetching.
 
-One agent, one wallet. This module only reads: balances, channel
-state, and explorer data. It never signs, never sends a transaction,
-and never holds a mnemonic or seed.
+One agent, one wallet. This module reads balances, channel state,
+and explorer data. Its only write is channel recovery: expiring
+THIS wallet's own stuck channel (expire_force_open / timeout) so a
+locked escrow comes back instead of sitting there forever. It never
+holds a mnemonic or seed — the caller passes the keypair in.
 """
 
 from __future__ import annotations
@@ -171,7 +173,7 @@ def read_balances(sub, address: str, settings: Settings) -> dict:
             voucher = (
                 int(voucher_entry.value["balance"]) / 1e18 if voucher_entry.value else 0.0
             )
-            return {"free": round(free, 5), "voucher": round(voucher, 3),
+            return {"free": round(free, 5), "voucher": round(voucher, 5),
                     "source": "rpc", "voucher_stale": False}
         except Exception as exc:  # noqa: BLE001 - retry, then fall back
             if attempt < 3:
@@ -237,5 +239,123 @@ def newest_channel_for_agent(agent: str) -> dict:
         "status": row.get("status"),
         "miner": row.get("miner"),
         "escrow": round(int(row.get("escrow") or 0) / 1e18, 5),
+    }
+
+
+# --- stuck-channel recovery (the one write in this module) ------------------
+#
+# A force-open the miner never ACKs leaves the escrow locked in a
+# PendingAck channel until its ack_deadline passes; an Open channel
+# the miner never serves locks it until opened_at + max_duration.
+# After the deadline the AGENT can recover the escrow on-chain:
+# expire_force_open (PendingAck) or timeout (Open). Before the
+# deadline neither call is accepted, so recovery must check the
+# head block first and never guess.
+
+RECOVER_FEE_GUARD = 0.12  # FLOP; recovery must never cost real money
+
+
+def read_channel_details(sub, channel_id: str) -> dict | None:
+    """Full on-chain channel record, or None if gone/unreadable.
+
+    Returns state, agent, escrow, opened_at, ack_deadline (PendingAck
+    only) and max_duration (from the channel SLA), so the caller can
+    decide whether recovery is due yet.
+    """
+    try:
+        channel = sub.query("ComputeChannel", "Channels", [channel_id])
+    except Exception:  # noqa: BLE001 - unreadable is an honest answer
+        return None
+    if not channel.value:
+        return None
+    value = channel.value
+    state = value.get("state")
+    state_name = next(iter(state)) if isinstance(state, dict) else str(state)
+    ack_deadline = None
+    if isinstance(state, dict) and isinstance(state.get("PendingAck"), dict):
+        ack_deadline = state["PendingAck"].get("ack_deadline")
+    sla = value.get("sla") or {}
+    return {
+        "state": state_name,
+        "agent": value.get("agent"),
+        "miner": value.get("miner"),
+        "escrow": round(int(value.get("escrow") or 0) / 1e18, 5),
+        "opened_at": value.get("opened_at"),
+        "ack_deadline": ack_deadline,
+        "max_duration": sla.get("max_duration") if isinstance(sla, dict) else None,
+    }
+
+
+def recover_channel(sub, keypair, channel_id: str) -> dict:
+    """Expire THIS wallet's stuck channel and reclaim the escrow.
+
+    Only ever signs for the caller's own wallet, and only when the
+    channel is on-chain as that wallet's agent AND its deadline has
+    passed. Returns {"recovered": bool, "reason": str, ...}; a
+    not-yet-due channel is reported, never forced.
+    """
+    details = read_channel_details(sub, channel_id)
+    if details is None:
+        return {"recovered": False, "reason": "channel gone or unreadable"}
+    if details["agent"] != keypair.ss58_address:
+        return {"recovered": False,
+                "reason": "channel belongs to a different agent — not ours to recover"}
+    state = details["state"]
+    if state == "PendingAck":
+        call_name = "expire_force_open"
+        deadline = details["ack_deadline"]
+        if deadline is None and details["opened_at"] is not None:
+            deadline = int(details["opened_at"]) + 600
+    elif state == "Open":
+        call_name = "timeout"
+        if details["opened_at"] is not None and details["max_duration"] is not None:
+            deadline = int(details["opened_at"]) + int(details["max_duration"])
+        else:
+            deadline = None
+    else:
+        return {"recovered": False,
+                "reason": f"channel state is {state} (terminal), nothing to recover"}
+    if deadline is None:
+        return {"recovered": False,
+                "reason": "channel deadline could not be read — not guessing"}
+    try:
+        head = sub.get_block_number(sub.get_chain_head())
+    except Exception as exc:  # noqa: BLE001 - no head, no recovery decision
+        return {"recovered": False, "reason": f"head block unreadable ({exc})"}
+    if head <= int(deadline):
+        return {"recovered": False, "reason": "not-yet",
+                "deadline": int(deadline), "head": head, "state": state}
+    # Fee guard first: recovery refunds the escrow, it must never
+    # cost a meaningful slice of it.
+    try:
+        call = sub.compose_call(
+            call_module="ComputeChannel",
+            call_function=call_name,
+            call_params={"channel_id": channel_id},
+        )
+        info = sub.get_payment_info(call=call, keypair=keypair)
+        fee = info["partialFee"] / 1e18
+        account = sub.query("System", "Account", [keypair.ss58_address])
+        free = int(account.value["data"]["free"]) / 1e18
+    except Exception as exc:  # noqa: BLE001 - fail closed, report honestly
+        return {"recovered": False, "reason": f"recovery fee unreadable ({exc})"}
+    if fee > RECOVER_FEE_GUARD or free < fee + 0.01:
+        return {"recovered": False,
+                "reason": f"recovery fee {fee:.6f} FLOP over guard "
+                          f"{RECOVER_FEE_GUARD} or balance too low (free {free:.5f})"}
+    try:
+        extrinsic = sub.create_signed_extrinsic(call=call, keypair=keypair)
+        receipt = sub.submit_extrinsic(
+            extrinsic, wait_for_inclusion=True, wait_for_finalization=True
+        )
+    except Exception as exc:  # noqa: BLE001 - submission outcome reported as-is
+        return {"recovered": False, "reason": f"{call_name} submission failed ({exc})"}
+    return {
+        "recovered": bool(receipt.is_success),
+        "reason": "" if receipt.is_success else str(receipt.error_message),
+        "call": call_name,
+        "tx": receipt.extrinsic_hash,
+        "fee": round(receipt.total_fee_amount / 1e18, 6),
+        "escrow": details["escrow"],
     }
 

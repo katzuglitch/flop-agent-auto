@@ -16,7 +16,7 @@ What this does, in order
        applies to any wallet in that range — a brand-new wallet with
        only the 1 FLOP starter grant, or an older wallet whose
        balance fell that low — without it, such a wallet could never
-       settle and never unlock its 10 FLOP refill.
+       settle and never unlock its refill.
     4. Scans miners LIVE (settled feed + miner directory + a live
        endpoint check). No whitelist, no hard-coded miner names — a
        miner only counts if it passes every check right now.
@@ -31,8 +31,12 @@ What this does, in order
        and no shot is worth it. When the guard aborts, wait and retry
        later; the fee is chain-wide, not the miner's fault.
     6. Opens a payment channel with the official FLOP CLI
-       (npx @flop-labs/cli@0.11.1, `session run`) and runs ONE
-       inference session ("Say hello in exactly one word.").
+       (pinned local install in cli/, SDK optimistic-open patch —
+       see scripts/setup_cli.py) and runs ONE inference session
+       with a long prompt and a 1024-token budget. The prompt is
+       long on purpose: vouchers pay for compute actually done,
+       min(escrow, compute x fixed price), so a one-word answer
+       would earn almost nothing.
     7. SAVES THE CHANNEL ID to a file the moment the channel opens —
        a background watcher reads ChannelOpened and ForceOpenRequested
        events straight from the chain and writes
@@ -45,20 +49,31 @@ What this does, in order
        logs/settle/settle-<tag>.log, so a failed run can be diagnosed
        afterwards instead of leaving a blank screen.
     8. Verifies the settle ON-CHAIN: the voucher balance must have
-       grown by the escrow (1 FLOP settled = 1 voucher) AND the
-       channel must be Closed (or the explorer must say settled, with
-       a settle transaction). The CLI verdict is a hint only — a CLI
+       grown (by any amount — vouchers pay min(escrow, compute x
+       fixed price), not the full escrow) AND the channel must be
+       Closed (or the explorer must say settled, with a settle
+       transaction). The CLI verdict is a hint only — a CLI
        "failure" with an on-chain settle still counts as SETTLED.
        If the chain does not confirm after a re-check delay, the
        result is reported honestly as NOT CONFIRMED, never as success.
+    9. Recovers a stuck channel automatically: if a previous shot
+       left escrow locked in a PendingAck channel past its ack
+       deadline (miner never ACKed) or an Open channel past its max
+       duration (miner never served), the script expires it on-chain
+       (expire_force_open / timeout, fee-guarded) and the escrow
+       comes back. Before the deadline it stops and says when
+       recovery becomes possible — it never shoots over a locked
+       escrow.
 
 What the answers mean
-    SETTLED       -> voucher grew by the escrow, channel Closed,
-                     settle_tx present. The refill is unlocked.
+    SETTLED       -> voucher grew, channel Closed, settle_tx
+                     present. The refill is unlocked.
     NOT CONFIRMED -> the chain did not confirm a settle after a
                      re-check. The escrow may still be locked in the
                      channel — the report says which, and the channel
-                     id file tells you where it is.
+                     id file tells you where it is. A locked channel
+                     past its deadline is expired automatically on
+                     the next run.
     TOTAL_FAIL    -> every miner that passed the scan failed or was
                      blocked by the fee guard. Nothing was settled;
                      try again later (usually 30 minutes).
@@ -77,8 +92,9 @@ Safety
 Usage
     python3 -m venv .venv
     .venv/bin/pip install -r requirements.txt   # substrate-interface
-    # Node.js 20+, curl, and the official CLI are also needed:
-    #   npx --yes @flop-labs/cli@0.11.1 --version
+    # Node.js 20+ and curl are also needed, plus the pinned local
+    # CLI with its SDK patch (one-time setup):
+    #   .venv/bin/python scripts/setup_cli.py
     # (curl reads the miner feeds — the plain Python fetcher truncates
     # large feed responses on some networks.)
     .venv/bin/python scripts/settle.py --wallet-dir "$WALLET_DIR"
@@ -105,7 +121,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from config import Settings, load_settings  # noqa: E402
-from chain import ChainReadError, connect_rpc, newest_channel_for_agent, read_balances
+from chain import (
+    ChainReadError,
+    connect_rpc,
+    newest_channel_for_agent,
+    read_balances,
+    recover_channel,
+)
 from channel import (
     CLI_PACKAGE,
     CLI_TIMEOUT_SECS,
@@ -252,10 +274,11 @@ def print_plan_template(settings: Settings) -> None:
           f">= {SCAN_MIN_WALLETS} wallets, last settle <= "
           f"{SCAN_MAX_LAST_SETTLED_MIN} min, queue <= {SCAN_MAX_WAITING}, "
           f"success >= {SCAN_MIN_SUCCESS}, models: {', '.join(ALLOWED_MODELS)}")
-    print(f"  CLI: npx --yes {CLI_PACKAGE} session run --via force "
-          f"--max-flop <escrow> --max-tokens {MAX_TOKENS} "
+    print(f"  CLI: local {CLI_PACKAGE} (cli/, SDK-patched) session run "
+          f"--via force --max-flop <escrow> --max-tokens {MAX_TOKENS} "
           f"--max-duration {MAX_DURATION_SECS}")
-    print("  verify on-chain: voucher +escrow AND channel Closed + settle_tx")
+    print("  verify on-chain: voucher grew (any amount) AND channel "
+          "Closed + settle_tx")
 
 
 def check_only(settings: Settings, wallet_dir: str) -> int:
@@ -475,13 +498,32 @@ def _run(args: argparse.Namespace, out_dir: Path, tag: str) -> int:
     print(f"\nwallet {address}")
 
     # Never shoot while escrow is already locked in an open channel.
+    # If that channel is stuck past its deadline (miner never ACKed
+    # or never served), recover the escrow on-chain first, then
+    # continue with the fresh balance. Before the deadline, stop and
+    # say when recovery becomes possible.
     newest = newest_channel_for_agent(address)
     if newest.get("status") in ("open", "pending_ack", "PendingAck", "Open") \
             and newest.get("escrow", 0) >= settings.escrow_floor:
-        print(f"STOP: escrow {newest.get('escrow')} is still locked in channel "
-              f"{newest.get('channel_id')} ({newest.get('status')}) — recover "
-              "that channel first, do not shoot.")
-        return 1
+        locked_id = newest.get("channel_id")
+        print(f"escrow {newest.get('escrow')} is still locked in channel "
+              f"{locked_id} ({newest.get('status')}) — checking recovery...")
+        outcome = recover_channel(sub, keypair, locked_id) if locked_id else {
+            "recovered": False, "reason": "channel id unknown from explorer"}
+        if outcome["recovered"]:
+            print(f"RECOVERED: {outcome['call']} refunded escrow "
+                  f"{outcome['escrow']} FLOP (tx {outcome['tx']}, "
+                  f"fee {outcome['fee']}) — continuing with the fresh balance.")
+        elif outcome["reason"] == "not-yet":
+            print(f"STOP: channel is {outcome['state']} until block "
+                  f"{outcome['deadline']} (head {outcome['head']}) — escrow "
+                  "stays locked until then; the next run after the "
+                  "deadline recovers it automatically. Not shooting.")
+            return 1
+        else:
+            print(f"STOP: could not recover the locked channel "
+                  f"({outcome['reason']}) — recover it first, do not shoot.")
+            return 1
 
     try:
         balances = read_balances(sub, address, settings)
@@ -588,9 +630,12 @@ def _run(args: argparse.Namespace, out_dir: Path, tag: str) -> int:
         result = verify_settle(sub, address, channel_id, escrow, voucher_before,
                                settings, wait_secs=args.verify_wait)
         if result["settled"]:
+            gain = result.get("gain")
             print("\n=== RESULT: SETTLED ===")
             print(f"  {address}  voucher {voucher_before} -> "
-                  f"{result['voucher_after']} (+{escrow} escrow)")
+                  f"{result['voucher_after']} "
+                  f"(+{gain if gain is not None else '?'} voucher, "
+                  f"escrow was {escrow})")
             print(f"  channel: {result['channel_id']}")
             print(f"  settle_tx: {result['settle_tx']}")
             return 0
@@ -613,8 +658,24 @@ def _run(args: argparse.Namespace, out_dir: Path, tag: str) -> int:
                   f"channel {result['channel_id'] or 'unknown'} before shooting again")
         elif locked:
             print(f"  escrow: STILL LOCKED ({escrow} FLOP in channel "
-                  f"{result['channel_id']}) — do NOT shoot again until it is "
-                  "recovered or it times out")
+                  f"{result['channel_id']})")
+            # If the deadline already passed, recover right now;
+            # otherwise the next run recovers it automatically.
+            outcome = recover_channel(sub, keypair, result["channel_id"]) \
+                if result["channel_id"] else {
+                    "recovered": False, "reason": "channel id unknown"}
+            if outcome["recovered"]:
+                print(f"  RECOVERED: {outcome['call']} refunded escrow "
+                      f"{outcome['escrow']} FLOP (tx {outcome['tx']}, "
+                      f"fee {outcome['fee']}). Next run starts clean.")
+            elif outcome["reason"] == "not-yet":
+                print(f"  channel is {outcome['state']} until block "
+                      f"{outcome['deadline']} (head {outcome['head']}) — "
+                      "the next run after the deadline recovers it "
+                      "automatically. Do NOT shoot again until then.")
+            else:
+                print(f"  recovery not possible yet ({outcome['reason']}) — "
+                      "do NOT shoot again until the escrow is back.")
             return 1
         else:
             fee_spent = round(free_before - (free_after or free_before), 4)

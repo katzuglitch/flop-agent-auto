@@ -1,10 +1,14 @@
 """On-chain verification for flop-agent-auto.
 
 A session counts only if the chain confirms it: the voucher balance
-grew by the escrow AND the channel is Closed (or the explorer says
-settled, with a settle transaction). The first pass can be too early
-— the explorer can lag — so a non-confirmation waits and checks once
-more before the verdict is NOT CONFIRMED, never success.
+grew AND the channel is Closed (or the explorer says settled, with
+a settle transaction). The voucher gain is NOT expected to equal
+the escrow — vouchers pay min(escrow, compute x fixed price), so a
+real settle can mint less than the escrow. Any increase counts;
+zero increase with a closed channel means no compute was paid for.
+The first pass can be too early — the explorer can lag — so a
+non-confirmation waits and checks once more before the verdict is
+NOT CONFIRMED, never success.
 """
 
 from __future__ import annotations
@@ -54,8 +58,11 @@ def verify_settle(sub, agent: str, channel_id: str | None, escrow: float,
             voucher_after = None
         gain = None
         if voucher_before is not None and voucher_after is not None:
-            gain = round(voucher_after - voucher_before, 3)
-        gain_ok = gain is not None and gain >= escrow - 0.01
+            gain = round(voucher_after - voucher_before, 5)
+        # Vouchers pay min(escrow, compute x fixed price): a real
+        # settle may mint less than the escrow. Any increase counts;
+        # demanding gain == escrow would call real settles failures.
+        gain_ok = gain is not None and gain > 0
 
         rpc_state = None
         transcript = False
@@ -91,6 +98,7 @@ def verify_settle(sub, agent: str, channel_id: str | None, escrow: float,
                 "settled": True, "reason": "",
                 "settle_tx": flopscan.get("settle_tx") or "explorer-not-indexed-yet",
                 "channel_id": adopted_id, "voucher_after": voucher_after,
+                "gain": gain,
             }
         if attempt == 1:
             continue

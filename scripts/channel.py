@@ -4,7 +4,10 @@ The channel id is saved the moment the channel opens — a background
 watcher reads ChannelOpened and ForceOpenRequested events straight
 from the chain and writes logs/settle/channel-<tag>.id (fsync). The
 CLI log is never the source of truth for the id. One inference
-session runs with the official FLOP CLI; the CLI verdict is a hint
+session runs with the official FLOP CLI, installed locally in cli/
+with the SDK optimistic-open patch (scripts/setup_cli.py) — without
+that patch the stock CLI can die at "open submission outcome
+unknown" before the prompt is ever sent. The CLI verdict is a hint
 only, never proof.
 """
 
@@ -29,9 +32,56 @@ from config import Settings  # noqa: E402
 
 CLI_PACKAGE = "@flop-labs/cli@0.11.1"
 CLI_TIMEOUT_SECS = 1500
-PROMPT = "Say hello in exactly one word."
-MAX_TOKENS = 16
+# The prompt is deliberately LONG. Vouchers pay for compute actually
+# done — min(escrow, compute x fixed price) — so a one-word answer
+# earns almost nothing no matter how big the escrow is. A thorough
+# explanation with a 1024-token budget makes the miner do real work.
+PROMPT = (
+    "Write a thorough and detailed explanation of how large language "
+    "models work, covering the transformer architecture, "
+    "self-attention mechanisms, tokenization, positional encoding, "
+    "the training process, and inference, with concrete examples "
+    "for each part."
+)
+MAX_TOKENS = 1024
 MAX_DURATION_SECS = 1200
+
+# The CLI lives in a pinned local install (cli/, git-ignored), not
+# in an npx cache: the SDK optimistic-open patch must survive
+# between runs. scripts/setup_cli.py installs and patches it.
+REPO_DIR = Path(__file__).resolve().parent.parent
+CLI_BIN = REPO_DIR / "cli" / "node_modules" / ".bin" / "flop"
+SDK_SESSION_JS = (
+    REPO_DIR / "cli" / "node_modules" / "@flop-labs" / "sdk"
+    / "dist" / "compute-channel" / "direct-session.js"
+)
+
+
+def local_cli() -> str:
+    """Path to the patched local CLI, or stop with the setup command.
+
+    Fail closed: shooting with a missing or unpatched CLI risks the
+    stock "open submission outcome unknown" death — escrow locked,
+    prompt never sent. Better to stop and say exactly what to run.
+    """
+    if not CLI_BIN.is_file():
+        raise SystemExit(
+            "local FLOP CLI not installed. Run the one-time setup:\n"
+            "  .venv/bin/python scripts/setup_cli.py"
+        )
+    try:
+        patched = "optimisticOpen" in SDK_SESSION_JS.read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        patched = False
+    if not patched:
+        raise SystemExit(
+            "local FLOP CLI is installed but its SDK optimistic-open "
+            "patch is missing. Re-run the setup:\n"
+            "  .venv/bin/python scripts/setup_cli.py"
+        )
+    return str(CLI_BIN)
 
 # --- channel id: saved the moment the channel opens --------------------------
 
@@ -190,9 +240,9 @@ def rpc_unreachable_in(log_text: str) -> bool:
 def run_cli_session(settings: Settings, wallet_dir: str, miner: dict,
                     escrow: float, out_dir: Path, tag: str) -> tuple[int, str]:
     """Run one session with the official CLI. Returns (exit code, log)."""
-    npx = shutil.which("npx")
-    if npx is None:
-        raise SystemExit("npx not found — install Node.js 20+ first.")
+    flop_cli = local_cli()
+    if shutil.which("node") is None:
+        raise SystemExit("node not found — install Node.js 20+ first.")
     keystore_pass = (Path(wallet_dir) / "keystore.pass").read_text(
         encoding="utf-8"
     ).strip()
@@ -201,7 +251,7 @@ def run_cli_session(settings: Settings, wallet_dir: str, miner: dict,
     out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / f"run-{tag}.log"
     command = [
-        npx, "--yes", CLI_PACKAGE,
+        flop_cli,
         "--network", "testnet",
         "--rpc", "https://testnet.flop.network/",
         "--rpc-timeout", "120000",

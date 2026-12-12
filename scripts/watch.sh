@@ -11,7 +11,7 @@
 #   and the guards inside faucet.py / settle.py can.
 #   The agent's job is only to read logs/watch.log and tell the user
 #   what happened: PAID, SETTLED, a fee-guard abort, a 429. On an
-#   idle run (503 busy, SKIP, TOTAL_FAIL) it stays silent.
+#   idle run (503 busy, PENDING, SKIP, TOTAL_FAIL) it stays silent.
 #
 # What one run does, in order:
 #   1. Stop file? If logs/STOP (or logs/settle/STOP) exists, do
@@ -23,8 +23,11 @@
 #      can take up to ~25 minutes), log SKIP and exit — cron fires
 #      every 15 minutes, so overlap is normal, not an error.
 #   3. Faucet: one quick check of /limits (one curl, silent if the
-#      faucet is down), then faucet.py once. faucet.py retries a busy
-#      queue itself (4x @ 30s, same nonce) and never retries a 429.
+#      faucet is down), then faucet.py once. faucet.py claims on the
+#      async receipt lane: it polls the grant status itself, saves
+#      the receipt if the grant is still queued (exit code 2 =
+#      PENDING, a handled outcome), and resumes that receipt on the
+#      next run before claiming again. It never retries a 429.
 #   4. Settle: settle.py --check-only reads the balance (read-only,
 #      no scan, no fee estimate, nothing signed). Only if the wallet
 #      can shoot in NORMAL mode (free >= 1.6) does it run settle.py
@@ -188,6 +191,10 @@ else
         SUMMARY="SETUP faucet cannot run: $(first_line < "$OUT_FILE.faucet")"
         log "$SUMMARY"
         exit 0
+    elif [ "$FAUCET_RC" -eq 2 ] || grep -q "PENDING" "$OUT_FILE.faucet"; then
+        # Async grant still queued: the receipt is saved in the wallet
+        # folder and the next run resumes it. Handled, not an error.
+        SUMMARY="FAUCET PENDING grant queued — next run resumes the receipt"
     elif grep -q "NOT PAID" "$OUT_FILE.faucet"; then
         if grep -q "503" "$OUT_FILE.faucet"; then
             SUMMARY="FAUCET NOT-PAID 503 busy — next run in 15 min"

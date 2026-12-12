@@ -41,7 +41,7 @@ def shoot_plan(free: float, settings: Settings) -> dict | None:
       example a brand-new wallet with only the 1 FLOP starter grant,
       or an older wallet whose balance has fallen that low. Without
       starter mode such a wallet could never settle, never unlock
-      its 10 FLOP refill, and would be stuck at 1 FLOP forever.
+      its refill, and would be stuck at 1 FLOP forever.
       Starter mode only shoots when the chain is cool (fee <= 0.2) —
       when the network is congested it waits, like everyone else.
     Below 0.9 there is not enough for the 0.6 escrow floor plus even

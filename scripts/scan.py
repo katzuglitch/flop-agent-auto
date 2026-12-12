@@ -28,7 +28,11 @@ from feeguard import escrow_zone
 
 # --- live miner scan: strict standards (measured on the live system) -------
 SCAN_FEED_LIMIT = 2600       # settled-feed rows per scan (~1 hour)
-SCAN_MIN_SETTLES = 7         # >= 7 settles in the escrow zone
+SCAN_MIN_SETTLES = 5         # >= 5 settles in the escrow zone
+                             # (was 7; at 7 the filter found zero
+                             # miners for hours when miner activity
+                             # thinned out — 5 keeps the bar real
+                             # without starving the agent)
 SCAN_MIN_WALLETS = 5         # from >= 5 different wallets
 SCAN_MAX_LAST_SETTLED_MIN = 10  # last settle <= 10 minutes ago
 SCAN_MAX_WAITING = 20        # queue <= 20
@@ -122,7 +126,7 @@ def scan_miners(escrow: float, settings: Settings) -> list[dict]:
 
     Steps: (1) settled feed from Flopscan, aggregated per miner in
     the escrow zone; (2) miner directory for success rate, queue and
-    last settle; (3) strict filter — >= 7 settles in zone, >= 5
+    last settle; (3) strict filter — >= 5 settles in zone, >= 5
     different wallets, last settle <= 10 min, queue <= 20,
     success >= 0.7; (4) live endpoint check of the top 8, keeping
     only models on the allowlist; (5) rank: success desc, settles
